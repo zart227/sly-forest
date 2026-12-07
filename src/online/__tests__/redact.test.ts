@@ -1,6 +1,53 @@
-import { createGame } from '@/engine';
+import { applyAction, createGame, type Card, type GameState } from '@/engine';
 import { toPrivateView } from '../redact';
-import type { RoomRecord } from '../types';
+import type { PrivateView, RoomRecord } from '../types';
+
+/** Matches card ids serialized on PrivateView (`id` on hand cards, `cardId` on revealed). */
+function viewJsonContainsWholeCardId(viewJson: string, cardId: string): boolean {
+  const escaped = cardId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`"(?:id|cardId)":"${escaped}"`).test(viewJson);
+}
+
+function lobbyRoom(): RoomRecord {
+  return {
+    id: 'room-lobby',
+    code: '000123',
+    passwordHash: 'hash',
+    status: 'lobby',
+    hostUserId: 'ann',
+    specialCards: false,
+    failedAttempts: 0,
+    lockedUntil: null,
+    version: 1,
+    sealed: null,
+    createdAt: 0,
+    finishedAt: null,
+    seats: [
+      {
+        slot: 0,
+        userId: 'ann',
+        name: 'Ann',
+        isBot: false,
+        botLevel: null,
+        presence: 'online',
+        replaced: false,
+        lastSeenAt: 0,
+        reconnectUntil: null,
+      },
+      {
+        slot: 1,
+        userId: 'bob',
+        name: 'Bo',
+        isBot: false,
+        botLevel: null,
+        presence: 'online',
+        replaced: false,
+        lastSeenAt: 0,
+        reconnectUntil: null,
+      },
+    ],
+  };
+}
 
 function roomFor(state: ReturnType<typeof createGame>): RoomRecord {
   return {
@@ -30,6 +77,40 @@ function roomFor(state: ReturnType<typeof createGame>): RoomRecord {
   };
 }
 
+function playFirstAnimalFromSeatZero(state: GameState): GameState {
+  const player = state.players[0];
+  if (!player) {
+    throw new Error('missing seat zero');
+  }
+  const card = player.hand.find((candidate): candidate is Card & { kind: 'animal' } => candidate.kind === 'animal');
+  if (!card) {
+    throw new Error('expected an animal card to play');
+  }
+  const result = applyAction(state, {
+    type: 'play',
+    playerId: player.id,
+    claim: card.animal,
+    cardIds: [card.id],
+  });
+  if (!result.ok) {
+    throw new Error(result.error.code);
+  }
+  if (result.state.pile.length === 0) {
+    throw new Error('expected cards on the pile');
+  }
+  return result.state;
+}
+
+function pileCardIds(state: GameState): readonly string[] {
+  return state.pile.flatMap((play) => play.cards.map((pileCard) => pileCard.id));
+}
+
+function assertCardIdsAbsentFromView(view: PrivateView, cardIds: readonly string[]): void {
+  const viewJson = JSON.stringify(view);
+  const leaks = cardIds.filter((cardId) => viewJsonContainsWholeCardId(viewJson, cardId));
+  expect(leaks).toEqual([]);
+}
+
 describe('toPrivateView', () => {
   it('returns one hand and hides the pile, the seed, and the other hand', () => {
     const state = createGame({
@@ -48,14 +129,46 @@ describe('toPrivateView', () => {
     expect(view.seats.map((seat) => seat.cardCount)).toEqual([own.length, other.length]);
     expect(JSON.stringify(view)).not.toContain('"seed"');
     expect(JSON.stringify(view)).not.toContain('"rngState"');
-    const yourHandIds = new Set(view.yourHand.map((card) => card.id));
-    expect(other.every((card) => !yourHandIds.has(card.id))).toBe(true);
-    const exposedIds = new Set([
-      ...view.yourHand.map((card) => card.id),
-      ...view.revealed.map((entry) => entry.cardId),
-    ]);
-    expect(
-      state.pile.every((play) => play.cards.every((card) => !exposedIds.has(card.id))),
-    ).toBe(true);
+    assertCardIdsAbsentFromView(view, other.map((card) => card.id));
+    assertCardIdsAbsentFromView(view, pileCardIds(state));
+  });
+
+  it('exposes no cards or pile details when state is null (lobby)', () => {
+    const view = toPrivateView(lobbyRoom(), null, 'ann');
+    expect(view.yourHand).toEqual([]);
+    expect(view.seats.every((seat) => seat.cardCount === 0)).toBe(true);
+    expect(view.currentSlot).toBeNull();
+    expect(view.claim).toBeNull();
+    expect(view.pileCount).toBe(0);
+  });
+
+  it('hides face-down pile card ids from the serialized view', () => {
+    const state = playFirstAnimalFromSeatZero(
+      createGame({
+        seed: 8,
+        players: [
+          { id: 's0', name: 'Ann' },
+          { id: 's1', name: 'Bo', isBot: true, botLevel: 'easy' },
+        ],
+      }),
+    );
+    const pileIds = pileCardIds(state);
+    expect(pileIds.length).toBeGreaterThan(0);
+    const view = toPrivateView(roomFor(state), state, 'ann');
+    expect(view.pileCount).toBe(pileIds.length);
+    assertCardIdsAbsentFromView(view, pileIds);
+  });
+
+  it('keeps opponent hand card ids out of the full serialized view', () => {
+    const state = createGame({
+      seed: 8,
+      players: [
+        { id: 's0', name: 'Ann' },
+        { id: 's1', name: 'Bo', isBot: true, botLevel: 'easy' },
+      ],
+    });
+    const other = state.players[1]?.hand ?? [];
+    const view = toPrivateView(roomFor(state), state, 'ann');
+    assertCardIdsAbsentFromView(view, other.map((card) => card.id));
   });
 });
