@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
+import { humanChallenge } from '@/app/challengeChoice';
 import { acceptControlDisabled, addControlDisabled } from '@/app/tableControls';
 import { tableBackground } from '@/assets';
+import { Card } from '@/components/Card';
 import { ClaimBubble } from '@/components/ClaimBubble';
 import { Hand } from '@/components/Hand';
 import { Pile } from '@/components/Pile';
@@ -30,6 +32,9 @@ export default function TableScreen() {
   const leave = useGame((state) => state.leave);
   const [selected, setSelected] = useState<string[]>([]);
   const [claim, setClaim] = useState<Animal>('fox');
+  const [revealPick, setRevealPick] = useState<{ key: string; cardId: string } | null>(null);
+  const lastPlayKey = state?.pile[state.pile.length - 1]?.cards.map((card) => card.id).join(',') ?? '';
+  const revealCardId = revealPick?.key === lastPlayKey ? revealPick.cardId : null;
 
   useEffect(() => {
     if (!state) {
@@ -57,6 +62,21 @@ export default function TableScreen() {
   const countOk = selected.length >= min && selected.length <= max;
 
   const claimChoices = useMemo(() => ANIMALS, []);
+  const lastPlayCards = state?.pile[state.pile.length - 1]?.cards ?? [];
+  const challengeAction =
+    state && self
+      ? humanChallenge({
+          playerId: self.id,
+          revealMode: state.rules.revealMode,
+          lastPlayCardIds: lastPlayCards.map((card) => card.id),
+          selectedId: revealCardId,
+        })
+      : null;
+  const choosingReveal = Boolean(
+    canAct && state?.rules.revealMode === 'one' && state.claim !== null && lastPlayCards.length > 0,
+  );
+  const revealCardWidth = Math.min(size.width, 56);
+  const revealCardHeight = Math.round((revealCardWidth * 3) / 2);
 
   if (!state || !setup || !self || !current) {
     return null;
@@ -121,6 +141,25 @@ export default function TableScreen() {
         </ScrollView>
       ) : null}
       <Text style={styles.count}>{t('table.count', { min, max })}</Text>
+      {choosingReveal ? (
+        <View style={styles.revealPick}>
+          <Text style={styles.hint}>{t('table.pickReveal')}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.revealRow}>
+            {lastPlayCards.map((card, index) => (
+              <Card
+                key={card.id}
+                card={card}
+                faceDown
+                selected={revealCardId === card.id}
+                width={revealCardWidth}
+                height={revealCardHeight}
+                accessibilityLabel={t('a11y.revealChoice', { index: index + 1 })}
+                onPress={() => setRevealPick({ key: lastPlayKey, cardId: card.id })}
+              />
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
       <View style={styles.actions}>
         {state.pendingEmptyPlayerId ? (
           <>
@@ -135,14 +174,11 @@ export default function TableScreen() {
             <PrimaryButton
               label={t('table.challenge')}
               tone="danger"
-              disabled={!canAct}
+              disabled={!canAct || challengeAction === null}
               onPress={() => {
-                const revealId = state.pile[state.pile.length - 1]?.cards[0]?.id;
-                dispatch({
-                  type: 'challenge',
-                  playerId: self.id,
-                  ...(state.rules.revealMode === 'one' && revealId ? { revealCardIds: [revealId] } : {}),
-                });
+                if (challengeAction) {
+                  dispatch(challengeAction);
+                }
               }}
             />
           </>
@@ -172,14 +208,11 @@ export default function TableScreen() {
             <PrimaryButton
               label={t('table.challenge')}
               tone="danger"
-              disabled={!canAct}
+              disabled={!canAct || challengeAction === null}
               onPress={() => {
-                const revealId = state.pile[state.pile.length - 1]?.cards[0]?.id;
-                dispatch({
-                  type: 'challenge',
-                  playerId: self.id,
-                  ...(state.rules.revealMode === 'one' && revealId ? { revealCardIds: [revealId] } : {}),
-                });
+                if (challengeAction) {
+                  dispatch(challengeAction);
+                }
               }}
             />
           </>
@@ -227,6 +260,16 @@ const styles = StyleSheet.create({
   claims: {
     gap: 8,
     paddingHorizontal: 8,
+  },
+  revealPick: {
+    alignItems: 'center',
+    gap: 8,
+    maxWidth: '100%',
+  },
+  revealRow: {
+    gap: 8,
+    paddingHorizontal: 8,
+    alignItems: 'flex-end',
   },
   claimChip: {
     minHeight: hitSize,

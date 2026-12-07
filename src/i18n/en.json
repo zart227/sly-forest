@@ -54,6 +54,7 @@
     "yourTurn": "Your turn",
     "botTurn": "Opponent's turn",
     "count": "Pick {{min}} to {{max}} cards",
+    "pickReveal": "Tap a face-down card from the last play, then confirm",
     "cards": "{{count}}"
   },
   "cover": {
@@ -124,7 +125,8 @@
     "back": "Face-down card",
     "avatar": "Player {{name}}, cards {{count}}",
     "pile": "Pile, {{count}} cards",
-    "selected": "selected"
+    "selected": "selected",
+    "revealChoice": "Last play card {{index}}"
   },
   "common": {
     "back": "Back",

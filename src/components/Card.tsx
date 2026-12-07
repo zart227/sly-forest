@@ -15,20 +15,31 @@ type Props = {
   height: number;
   onPress?: () => void;
   disabled?: boolean;
+  accessibilityLabel?: string;
 };
 
-function CardComponent({ card, faceDown = false, selected = false, width, height, onPress, disabled }: Props) {
+function CardComponent({
+  card,
+  faceDown = false,
+  selected = false,
+  width,
+  height,
+  onPress,
+  disabled,
+  accessibilityLabel,
+}: Props) {
   const { t } = useTranslation();
   const source = faceDown || !card ? cardBack : cardFace(card);
   const label =
-    faceDown || !card
+    accessibilityLabel ??
+    (faceDown || !card
       ? t('a11y.back')
       : t('a11y.card', {
           name:
             card.kind === 'animal'
               ? t(`animals.${card.animal}`)
               : t(`specials.${card.special}`),
-        });
+        }));
 
   return (
     <Pressable
