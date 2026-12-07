@@ -1,0 +1,814 @@
+import { ANIMALS, type Animal } from '../../../src/engine/index.ts';
+// Deno resolves this specifier from supabase/functions/room/deno.json.
+// eslint-disable-next-line import/no-unresolved
+import { createClient } from '@supabase/supabase-js';
+import {
+  BOT_DELAY_MS,
+  RESULT_RETAIN_MS,
+  addBot,
+  applyRoomAction,
+  createRoom,
+  heartbeat,
+  joinRoom,
+  kickSeat,
+  leaveRoom,
+  openState,
+  removeBot,
+  runBotStep,
+  settleRoom,
+  startMatch,
+  takeCode,
+  toPrivateView,
+  type ClientAction,
+  type OnlineErrorCode,
+  type PrivateView,
+  type RoomOutcome,
+  type RoomRecord,
+  type RoomSuccess,
+} from '../../../src/online/index.ts';
+import { RoomStore } from './store.ts';
+
+type BotLevelName = 'easy' | 'medium' | 'hard';
+
+type Operation =
+  | {
+      readonly op: 'create';
+      readonly name: string;
+      readonly password: string;
+      readonly specialCards: boolean;
+    }
+  | { readonly op: 'join'; readonly code: string; readonly name: string; readonly password: string | null }
+  | { readonly op: 'kick'; readonly roomId: string; readonly slot: number }
+  | { readonly op: 'addBot'; readonly roomId: string; readonly level: BotLevelName }
+  | { readonly op: 'removeBot'; readonly roomId: string; readonly slot: number }
+  | { readonly op: 'start'; readonly roomId: string; readonly key: string }
+  | { readonly op: 'heartbeat'; readonly roomId: string; readonly key: string }
+  | { readonly op: 'leave'; readonly roomId: string; readonly key: string }
+  | {
+      readonly op: 'action';
+      readonly roomId: string;
+      readonly key: string;
+      readonly expectedVersion: number;
+      readonly action: ClientAction;
+    }
+  | { readonly op: 'view'; readonly roomId: string; readonly key: string | null };
+
+type OkBody = { ok: true; view: PrivateView; botPending: boolean; key?: string };
+type ErrBody = { ok: false; error: OnlineErrorCode; view?: PrivateView };
+
+type DenoGlobal = {
+  serve: (handler: (request: Request) => Response | Promise<Response>) => void;
+  env: { get: (key: string) => string | undefined };
+};
+
+const MAX_BOT_STEPS = 200;
+const CREATE_ATTEMPTS = 5;
+
+let storeSingleton: RoomStore | null = null;
+
+function denoGlobal(): DenoGlobal {
+  const runtime = (globalThis as { Deno?: DenoGlobal }).Deno;
+  if (!runtime) {
+    const missing = new Error('DenoMissing');
+    missing.name = 'DenoMissing';
+    throw missing;
+  }
+  return runtime;
+}
+
+function store(): RoomStore {
+  if (!storeSingleton) {
+    storeSingleton = RoomStore.fromEnv();
+  }
+  return storeSingleton;
+}
+
+function errorName(error: unknown): string {
+  return error instanceof Error && error.name.length > 0 ? error.name : 'Error';
+}
+
+function logError(error: unknown): void {
+  console.error(errorName(error));
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function json(body: OkBody | ErrBody, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8' },
+  });
+}
+
+function denied(): Response {
+  return json({ ok: false, error: 'room.denied' }, 401);
+}
+
+function failure(error: OnlineErrorCode, view?: PrivateView): Response {
+  return json(view ? { ok: false, error, view } : { ok: false, error });
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function rollDigit(): number {
+  const bytes = new Uint8Array(1);
+  crypto.getRandomValues(bytes);
+  return (bytes[0] ?? 0) % 10;
+}
+
+function randomSeed(): number {
+  const words = new Uint32Array(1);
+  crypto.getRandomValues(words);
+  return words[0] ?? 0;
+}
+
+function bearerToken(request: Request): string | null {
+  const header = request.headers.get('Authorization') ?? request.headers.get('authorization');
+  if (!header) {
+    return null;
+  }
+  const match = /^Bearer\s+(\S+)$/i.exec(header);
+  const token = match?.[1];
+  return token && token.length > 0 ? token : null;
+}
+
+function publishableKey(): string | null {
+  const anon = denoGlobal().env.get('SUPABASE_ANON_KEY');
+  if (anon) {
+    return anon;
+  }
+  const single = denoGlobal().env.get('SUPABASE_PUBLISHABLE_KEY');
+  if (single) {
+    return single;
+  }
+  const raw = denoGlobal().env.get('SUPABASE_PUBLISHABLE_KEYS');
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || typeof parsed.default !== 'string' || parsed.default.length === 0) {
+      return null;
+    }
+    return parsed.default;
+  } catch (error) {
+    logError(error);
+    return null;
+  }
+}
+
+async function actorId(request: Request): Promise<string | null> {
+  const token = bearerToken(request);
+  if (!token) {
+    return null;
+  }
+  const url = denoGlobal().env.get('SUPABASE_URL');
+  const key = publishableKey();
+  if (!url || !key) {
+    const missing = new Error('MissingEnv');
+    missing.name = 'MissingEnv';
+    throw missing;
+  }
+  try {
+    const auth = createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+    const { data, error } = await auth.auth.getUser(token);
+    if (error) {
+      logError(error);
+    }
+    return data.user?.id ?? null;
+  } catch (error) {
+    logError(error);
+    return null;
+  }
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+function isAnimal(value: unknown): value is Animal {
+  return typeof value === 'string' && (ANIMALS as readonly string[]).includes(value);
+}
+
+function readAction(value: unknown): ClientAction | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  if (value.type === 'play' && isStringArray(value.cardIds) && isAnimal(value.claim)) {
+    return { type: 'play', cardIds: value.cardIds, claim: value.claim };
+  }
+  if (value.type === 'add' && isStringArray(value.cardIds)) {
+    return { type: 'add', cardIds: value.cardIds };
+  }
+  if (value.type === 'accept') {
+    return { type: 'accept' };
+  }
+  if (value.type === 'challenge') {
+    if (value.revealCardIds === undefined) {
+      return { type: 'challenge' };
+    }
+    if (isStringArray(value.revealCardIds)) {
+      return { type: 'challenge', revealCardIds: value.revealCardIds };
+    }
+  }
+  return null;
+}
+
+function readSlot(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    return null;
+  }
+  return value;
+}
+
+function readText(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+function readOperation(value: unknown): Operation | null {
+  if (!isRecord(value) || typeof value.op !== 'string') {
+    return null;
+  }
+  const roomId = readText(value.roomId);
+  const key = readText(value.key);
+  const slot = readSlot(value.slot);
+  switch (value.op) {
+    case 'create':
+      if (
+        typeof value.name !== 'string' ||
+        typeof value.password !== 'string' ||
+        typeof value.specialCards !== 'boolean'
+      ) {
+        return null;
+      }
+      return { op: 'create', name: value.name, password: value.password, specialCards: value.specialCards };
+    case 'join':
+      if (typeof value.code !== 'string' || typeof value.name !== 'string') {
+        return null;
+      }
+      if (value.password !== null && typeof value.password !== 'string') {
+        return null;
+      }
+      return { op: 'join', code: value.code, name: value.name, password: value.password };
+    case 'kick':
+      if (!roomId || slot === null) {
+        return null;
+      }
+      return { op: 'kick', roomId, slot };
+    case 'addBot':
+      if (!roomId || (value.level !== 'easy' && value.level !== 'medium' && value.level !== 'hard')) {
+        return null;
+      }
+      return { op: 'addBot', roomId, level: value.level };
+    case 'removeBot':
+      if (!roomId || slot === null) {
+        return null;
+      }
+      return { op: 'removeBot', roomId, slot };
+    case 'start':
+      if (!roomId || !key) {
+        return null;
+      }
+      return { op: 'start', roomId, key };
+    case 'heartbeat':
+      if (!roomId || !key) {
+        return null;
+      }
+      return { op: 'heartbeat', roomId, key };
+    case 'leave':
+      if (!roomId || !key) {
+        return null;
+      }
+      return { op: 'leave', roomId, key };
+    case 'action': {
+      const action = readAction(value.action);
+      const expectedVersion = readSlot(value.expectedVersion);
+      if (!roomId || !key || expectedVersion === null || expectedVersion < 0 || !action) {
+        return null;
+      }
+      return { op: 'action', roomId, key, expectedVersion, action };
+    }
+    case 'view':
+      if (!roomId) {
+        return null;
+      }
+      if (value.key !== undefined && value.key !== null && typeof value.key !== 'string') {
+        return null;
+      }
+      return { op: 'view', roomId, key: typeof value.key === 'string' ? value.key : null };
+    default:
+      return null;
+  }
+}
+
+function member(room: RoomRecord, actorUserId: string): boolean {
+  return room.seats.some((seat) => seat.userId === actorUserId && !seat.isBot);
+}
+
+function seatChanged(before: RoomRecord['seats'][number], after: RoomRecord['seats'][number]): boolean {
+  return (
+    before.slot !== after.slot ||
+    before.userId !== after.userId ||
+    before.name !== after.name ||
+    before.isBot !== after.isBot ||
+    before.botLevel !== after.botLevel ||
+    before.presence !== after.presence ||
+    before.replaced !== after.replaced ||
+    before.lastSeenAt !== after.lastSeenAt ||
+    before.reconnectUntil !== after.reconnectUntil
+  );
+}
+
+function roomChanged(before: RoomRecord, after: RoomRecord): boolean {
+  if (
+    before.code !== after.code ||
+    before.passwordHash !== after.passwordHash ||
+    before.status !== after.status ||
+    before.hostUserId !== after.hostUserId ||
+    before.specialCards !== after.specialCards ||
+    before.failedAttempts !== after.failedAttempts ||
+    before.lockedUntil !== after.lockedUntil ||
+    before.version !== after.version ||
+    before.sealed !== after.sealed ||
+    before.finishedAt !== after.finishedAt ||
+    before.seats.length !== after.seats.length
+  ) {
+    return true;
+  }
+  const afterBySlot = new Map(after.seats.map((seat) => [seat.slot, seat]));
+  return before.seats.some((seat) => {
+    const next = afterBySlot.get(seat.slot);
+    return next === undefined || seatChanged(seat, next);
+  });
+}
+
+async function persist(
+  before: RoomRecord,
+  after: RoomRecord,
+  expectedVersion: number,
+): Promise<'saved' | 'conflict' | 'unchanged'> {
+  if (!roomChanged(before, after)) {
+    return 'unchanged';
+  }
+  return store().saveRoom(after, expectedVersion);
+}
+
+function visibleStamp(room: RoomRecord): string {
+  return JSON.stringify({
+    status: room.status,
+    version: room.version,
+    seats: room.seats.map((seat) => ({
+      slot: seat.slot,
+      userId: seat.userId,
+      name: seat.name,
+      isBot: seat.isBot,
+      presence: seat.presence,
+      replaced: seat.replaced,
+    })),
+  });
+}
+
+function expired(room: RoomRecord, now: number): boolean {
+  if (room.status !== 'finished' && room.status !== 'abandoned') {
+    return false;
+  }
+  if (room.finishedAt === null) {
+    return false;
+  }
+  return now - room.finishedAt >= RESULT_RETAIN_MS;
+}
+
+async function personalView(
+  room: RoomRecord,
+  actorUserId: string,
+  key: string | null,
+): Promise<PrivateView | null> {
+  if (!room.sealed) {
+    return toPrivateView(room, null, actorUserId);
+  }
+  if (!key) {
+    return null;
+  }
+  const state = await openState(room.sealed, key, room.id, room.version);
+  if (!state) {
+    return null;
+  }
+  return toPrivateView(room, state, actorUserId);
+}
+
+function successBody(outcome: RoomSuccess, view: PrivateView): OkBody {
+  const body: OkBody = { ok: true, view, botPending: outcome.botPending };
+  if (outcome.key !== null) {
+    body.key = outcome.key;
+  }
+  return body;
+}
+
+type EdgeWait = { waitUntil: (promise: Promise<unknown>) => void };
+
+function defer(work: Promise<void>): void {
+  const runtime = (globalThis as { EdgeRuntime?: EdgeWait }).EdgeRuntime;
+  if (runtime) {
+    runtime.waitUntil(work);
+    return;
+  }
+  void work.catch(logError);
+}
+
+async function runBots(roomId: string, key: string): Promise<void> {
+  try {
+    for (let step = 0; step < MAX_BOT_STEPS; step += 1) {
+      await sleep(BOT_DELAY_MS);
+      const room = await store().loadById(roomId);
+      if (!room || room.status !== 'playing') {
+        if (room) {
+          await store().broadcast(room.id, room.version);
+        }
+        return;
+      }
+      const outcome = await runBotStep(room, key, Date.now());
+      if (!outcome.ok) {
+        if (outcome.room) {
+          await persist(room, outcome.room, room.version);
+        }
+        await store().broadcast(room.id, outcome.room?.version ?? room.version);
+        return;
+      }
+      if (outcome.deleteRoom) {
+        await store().broadcast(outcome.room.id, outcome.room.version);
+        await store().deleteRoom(outcome.room.id);
+        return;
+      }
+      const saved = await persist(room, outcome.room, room.version);
+      if (saved === 'conflict') {
+        const latest = await store().loadById(roomId);
+        if (latest) {
+          await store().broadcast(latest.id, latest.version);
+        }
+        return;
+      }
+      if (!outcome.botPending) {
+        await store().broadcast(outcome.room.id, outcome.room.version);
+        return;
+      }
+    }
+    console.error('BotLoopLimit');
+    const latest = await store().loadById(roomId);
+    if (latest) {
+      await store().broadcast(latest.id, latest.version);
+    }
+  } catch (error) {
+    logError(error);
+    try {
+      const latest = await store().loadById(roomId);
+      if (latest) {
+        await store().broadcast(latest.id, latest.version);
+      }
+    } catch (inner) {
+      logError(inner);
+    }
+  }
+}
+
+function scheduleBots(room: RoomRecord, key: string | null, botPending: boolean): void {
+  if (botPending && key) {
+    defer(runBots(room.id, key));
+  }
+}
+
+async function broadcastIfChanged(before: RoomRecord, after: RoomRecord): Promise<void> {
+  if (visibleStamp(before) !== visibleStamp(after)) {
+    await store().broadcast(after.id, after.version);
+  }
+}
+
+async function loadRoom(id: string, now: number): Promise<RoomRecord | 'missing' | 'expired'> {
+  const room = await store().loadById(id);
+  if (!room) {
+    return 'missing';
+  }
+  if (expired(room, now)) {
+    await store().deleteRoom(room.id);
+    return 'expired';
+  }
+  return room;
+}
+
+async function commit(
+  outcome: RoomOutcome,
+  expectedVersion: number,
+  actorUserId: string,
+  requestKey: string | null,
+  before: RoomRecord,
+): Promise<Response> {
+  if (!outcome.ok) {
+    if (outcome.room) {
+      await persist(before, outcome.room, expectedVersion);
+    }
+    if (outcome.error === 'room.conflict' && outcome.room) {
+      const view = await personalView(outcome.room, actorUserId, requestKey);
+      return failure(outcome.error, view ?? undefined);
+    }
+    return failure(outcome.error);
+  }
+
+  const loopKey = outcome.key ?? requestKey;
+  if (outcome.deleteRoom) {
+    await store().broadcast(outcome.room.id, outcome.room.version);
+    await store().deleteRoom(outcome.room.id);
+    const view = (await personalView(outcome.room, actorUserId, loopKey)) ?? outcome.view;
+    return json(successBody(outcome, view));
+  }
+
+  const saved = await persist(before, outcome.room, expectedVersion);
+  if (saved === 'conflict') {
+    const latest = await store().loadById(outcome.room.id);
+    if (!latest) {
+      return failure('room.closed');
+    }
+    const view = await personalView(latest, actorUserId, loopKey);
+    return failure('room.conflict', view ?? undefined);
+  }
+
+  const view = (await personalView(outcome.room, actorUserId, loopKey)) ?? outcome.view;
+  if (outcome.botPending && loopKey) {
+    scheduleBots(outcome.room, loopKey, true);
+  } else {
+    await broadcastIfChanged(before, outcome.room);
+  }
+  return json(successBody(outcome, view));
+}
+
+async function handleCreate(
+  actorUserId: string,
+  operation: Extract<Operation, { op: 'create' }>,
+  now: number,
+): Promise<Response> {
+  await store().deleteExpired(now);
+  for (let attempt = 0; attempt < CREATE_ATTEMPTS; attempt += 1) {
+    const live = await store().listLive();
+    const drawn = takeCode(live, now, rollDigit);
+    await store().closeRooms(drawn.closeIds);
+    const created = await createRoom({
+      id: crypto.randomUUID(),
+      code: drawn.code,
+      actorUserId,
+      name: operation.name,
+      password: operation.password,
+      specialCards: operation.specialCards,
+      now,
+    });
+    if (!created.ok) {
+      return failure(created.error);
+    }
+    try {
+      await store().insertRoom(created.room);
+    } catch (error) {
+      if (error instanceof Error && error.name === 'UniqueViolation') {
+        continue;
+      }
+      throw error;
+    }
+    return json(successBody(created, created.view));
+  }
+  return failure('room.badRequest');
+}
+
+async function handleJoin(
+  actorUserId: string,
+  operation: Extract<Operation, { op: 'join' }>,
+  now: number,
+): Promise<Response> {
+  const room = await store().loadByCode(operation.code);
+  if (!room) {
+    return failure('room.denied');
+  }
+  const outcome = await joinRoom(room, {
+    actorUserId,
+    name: operation.name,
+    password: operation.password,
+    now,
+  });
+  return commit(outcome, room.version, actorUserId, null, room);
+}
+
+async function handleAction(
+  actorUserId: string,
+  operation: Extract<Operation, { op: 'action' }>,
+  now: number,
+): Promise<Response> {
+  const loaded = await loadRoom(operation.roomId, now);
+  if (loaded === 'missing') {
+    return failure('room.denied');
+  }
+  if (loaded === 'expired') {
+    return failure('room.closed');
+  }
+
+  const settled = await settleRoom(loaded, operation.key, now);
+  if (!settled.ok) {
+    return commit(settled, loaded.version, actorUserId, operation.key, loaded);
+  }
+
+  const seated = member(settled.room, actorUserId);
+  if (!seated) {
+    const saved = await persist(loaded, settled.room, loaded.version);
+    if (saved !== 'conflict') {
+      scheduleBots(settled.room, operation.key, settled.botPending);
+      if (!settled.botPending) {
+        await broadcastIfChanged(loaded, settled.room);
+      }
+    }
+    return failure('room.seatGone');
+  }
+
+  if (settled.room.version !== loaded.version) {
+    const saved = await persist(loaded, settled.room, loaded.version);
+    if (saved === 'conflict') {
+      const latest = await store().loadById(loaded.id);
+      const view = latest ? await personalView(latest, actorUserId, operation.key) : null;
+      return failure('room.conflict', view ?? undefined);
+    }
+    scheduleBots(settled.room, operation.key, settled.botPending);
+    if (!settled.botPending) {
+      await broadcastIfChanged(loaded, settled.room);
+    }
+    const view = await personalView(settled.room, actorUserId, operation.key);
+    return failure('room.conflict', view ?? undefined);
+  }
+
+  const applied = await applyRoomAction(settled.room, {
+    actorUserId,
+    key: operation.key,
+    expectedVersion: operation.expectedVersion,
+    action: operation.action,
+    now,
+  });
+  return commit(applied, settled.room.version, actorUserId, operation.key, settled.room);
+}
+
+async function handleView(
+  actorUserId: string,
+  operation: Extract<Operation, { op: 'view' }>,
+  now: number,
+): Promise<Response> {
+  const loaded = await loadRoom(operation.roomId, now);
+  if (loaded === 'missing' || loaded === 'expired') {
+    return failure('room.closed');
+  }
+  if (loaded.status === 'closed') {
+    return failure('room.closed');
+  }
+  if (!member(loaded, actorUserId)) {
+    return failure(loaded.status === 'playing' ? 'room.seatGone' : 'room.denied');
+  }
+  if (loaded.status === 'lobby') {
+    return json({ ok: true, view: toPrivateView(loaded, null, actorUserId), botPending: false });
+  }
+  if (!operation.key) {
+    return failure('room.badKey');
+  }
+  if (loaded.status !== 'playing') {
+    const view = await personalView(loaded, actorUserId, operation.key);
+    if (!view) {
+      return failure('room.badKey');
+    }
+    return json({ ok: true, view, botPending: false });
+  }
+
+  const settled = await settleRoom(loaded, operation.key, now);
+  if (!settled.ok) {
+    return commit(settled, loaded.version, actorUserId, operation.key, loaded);
+  }
+  if (!member(settled.room, actorUserId)) {
+    const saved = await persist(loaded, settled.room, loaded.version);
+    if (saved !== 'conflict') {
+      scheduleBots(settled.room, operation.key, settled.botPending);
+      if (!settled.botPending) {
+        await broadcastIfChanged(loaded, settled.room);
+      }
+    }
+    return failure('room.seatGone');
+  }
+
+  const saved = await persist(loaded, settled.room, loaded.version);
+  if (saved === 'conflict') {
+    const latest = await store().loadById(loaded.id);
+    const view = latest ? await personalView(latest, actorUserId, operation.key) : null;
+    return failure('room.conflict', view ?? undefined);
+  }
+  const view = await personalView(settled.room, actorUserId, operation.key);
+  if (!view) {
+    return failure('room.badKey');
+  }
+  const body: OkBody = { ok: true, view, botPending: settled.botPending };
+  if (settled.botPending) {
+    scheduleBots(settled.room, operation.key, true);
+  } else {
+    await broadcastIfChanged(loaded, settled.room);
+  }
+  return json(body);
+}
+
+async function dispatch(actorUserId: string, operation: Operation, now: number): Promise<Response> {
+  switch (operation.op) {
+    case 'create':
+      return handleCreate(actorUserId, operation, now);
+    case 'join':
+      return handleJoin(actorUserId, operation, now);
+    case 'action':
+      return handleAction(actorUserId, operation, now);
+    case 'view':
+      return handleView(actorUserId, operation, now);
+    case 'kick':
+    case 'addBot':
+    case 'removeBot':
+    case 'start':
+    case 'heartbeat':
+    case 'leave': {
+      const loaded = await loadRoom(operation.roomId, now);
+      if (loaded === 'missing') {
+        return failure('room.denied');
+      }
+      if (loaded === 'expired') {
+        return failure('room.closed');
+      }
+      const outcome = await callRoom(operation, loaded, actorUserId, now);
+      const requestKey =
+        operation.op === 'start' || operation.op === 'heartbeat' || operation.op === 'leave'
+          ? operation.key
+          : null;
+      return commit(outcome, loaded.version, actorUserId, requestKey, loaded);
+    }
+    default: {
+      const unreachable: never = operation;
+      return unreachable;
+    }
+  }
+}
+
+function callRoom(
+  operation: Exclude<Operation, { op: 'create' | 'join' | 'action' | 'view' }>,
+  room: RoomRecord,
+  actorUserId: string,
+  now: number,
+): Promise<RoomOutcome> {
+  switch (operation.op) {
+    case 'kick':
+      return kickSeat(room, { actorUserId, now, slot: operation.slot });
+    case 'addBot':
+      return addBot(room, { actorUserId, now, level: operation.level });
+    case 'removeBot':
+      return removeBot(room, { actorUserId, now, slot: operation.slot });
+    case 'start':
+      return startMatch(room, { actorUserId, now, key: operation.key, seed: randomSeed() });
+    case 'heartbeat':
+      return heartbeat(room, { actorUserId, key: operation.key, now });
+    case 'leave':
+      return leaveRoom(room, { actorUserId, key: operation.key, now });
+    default: {
+      const unreachable: never = operation;
+      return unreachable;
+    }
+  }
+}
+
+async function handleRequest(request: Request): Promise<Response> {
+  try {
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204 });
+    }
+    if (request.method !== 'POST') {
+      return failure('room.badRequest');
+    }
+    const actorUserId = await actorId(request);
+    if (!actorUserId) {
+      return denied();
+    }
+    let payload: unknown;
+    try {
+      payload = await request.json();
+    } catch (error) {
+      logError(error);
+      return failure('room.badRequest');
+    }
+    const operation = readOperation(payload);
+    if (!operation) {
+      return failure('room.badRequest');
+    }
+    return await dispatch(actorUserId, operation, Date.now());
+  } catch (error) {
+    logError(error);
+    return json({ ok: false, error: 'room.badRequest' }, 500);
+  }
+}
+
+denoGlobal().serve((request) => handleRequest(request));
