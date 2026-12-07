@@ -24,6 +24,7 @@ module.exports = defineConfig([
             { name: 'react', message: 'Engine must stay free of React.' },
             { name: 'react-native', message: 'Engine must stay free of React Native.' },
             { name: 'expo', message: 'Engine must stay free of Expo.' },
+            { name: '@/online', message: 'Engine must not import online.' },
           ],
           patterns: ['react-native/*', 'expo-*', '@expo/*', '**/online/**'],
         },
