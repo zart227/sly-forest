@@ -96,6 +96,7 @@ export default function TableScreen() {
         selectedIds={selected}
         width={size.width}
         height={size.height}
+        availableWidth={Math.max(width - 24, size.width)}
         disabled={!canAct}
         faceDown={false}
         onToggle={(id) =>

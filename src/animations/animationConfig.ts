@@ -2,7 +2,7 @@ export const animationConfig = {
   reduceMotionScale: 0.3,
   bot: { minDelayMs: 700, maxDelayMs: 1200 },
   deal: { flightMs: 350, staggerMs: 60, tiltDeg: 6 },
-  hand: { fanStepDeg: 5, liftPx: 24, liftMs: 150 },
+  hand: { fanStepDeg: 5, maxFanDeg: 20, liftPx: 24, liftMs: 150 },
   place: { flightMs: 400, scale: 0.8, dustMs: 400, pileShiftPx: 8, pileTiltDeg: 10 },
   claim: { durationMs: 250, spring: { damping: 12, stiffness: 180 } },
   tension: { shakeMs: 300, shakePx: 4, zoom: 1.08, zoomMs: 300, holdMs: 500 },
