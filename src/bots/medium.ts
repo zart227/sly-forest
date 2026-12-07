@@ -28,7 +28,7 @@ function opening(view: BotView, rng: Rng): GameAction {
 }
 
 function truthfulAdd(view: BotView): GameAction | null {
-  if (!view.claim || !view.rules.allowBelieveOnLastCard) {
+  if (!view.claim) {
     return null;
   }
   const cards = matchingCards(view, view.claim);
@@ -40,7 +40,7 @@ function truthfulAdd(view: BotView): GameAction | null {
 }
 
 function bluffAdd(view: BotView): GameAction | null {
-  if (!view.claim || !view.rules.allowBelieveOnLastCard || view.hand.length < view.rules.minCardsPerMove) {
+  if (!view.claim || view.hand.length < view.rules.minCardsPerMove) {
     return null;
   }
   return addCards(view, view.hand.slice(0, view.rules.minCardsPerMove));
@@ -58,7 +58,7 @@ export function decideCounted(view: BotView, rng: Rng, threshold: number): GameA
   if (view.claim === null) {
     return opening(view, rng);
   }
-  const doubt = claimIsImpossible(view) || suspicion(view) >= threshold || !view.rules.allowBelieveOnLastCard;
+  const doubt = claimIsImpossible(view) || suspicion(view) >= threshold;
   if (doubt) {
     return challengeAction(view, rng);
   }
