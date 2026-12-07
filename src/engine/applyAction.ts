@@ -134,9 +134,6 @@ function applyAdd(state: GameState, action: AddAction): ApplyResult {
   if (state.pendingEmptyPlayerId) {
     return fail('mustResolveEmptyHand');
   }
-  if (!state.rules.allowBelieveOnLastCard) {
-    return fail('cannotBelieve');
-  }
   if (state.claim === null) {
     return fail('noActiveClaim');
   }

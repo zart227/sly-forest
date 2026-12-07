@@ -29,7 +29,7 @@
 Поля `RulesConfig`, которые это фиксируют:
 
 - `revealMode`: `one` или `all`. По умолчанию `one`.
-- `allowBelieveOnLastCard`: по умолчанию `true`. При `false` после последней карты нельзя ни доложить, ни принять заявление без вскрытия.
+- `allowBelieveOnLastCard`: по умолчанию `true`. При `false` нельзя принять заявление без вскрытия, когда игрок уже выложил последнюю карту. Доклад в этом состоянии запрещён всегда, ошибкой `mustResolveEmptyHand`, при обоих значениях. Пока рука не пуста, доклад разрешён.
 - `minCardsPerMove` / `maxCardsPerMove`: 1 и 5.
 - `specialCardsEnabled`: `false`.
 - `nextTurnAfterReveal`: `taker` или `next`. По умолчанию `taker`.

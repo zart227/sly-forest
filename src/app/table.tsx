@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
+import { acceptControlDisabled, addControlDisabled } from '@/app/tableControls';
 import { tableBackground } from '@/assets';
 import { ClaimBubble } from '@/components/ClaimBubble';
 import { Hand } from '@/components/Hand';
@@ -124,7 +125,10 @@ export default function TableScreen() {
           <>
             <PrimaryButton
               label={t('table.accept')}
-              disabled={!canAct || !state.rules.allowBelieveOnLastCard}
+              disabled={acceptControlDisabled({
+                canAct,
+                allowBelieveOnLastCard: state.rules.allowBelieveOnLastCard,
+              })}
               onPress={() => dispatch({ type: 'accept', playerId: self.id })}
             />
             <PrimaryButton
@@ -154,7 +158,11 @@ export default function TableScreen() {
           <>
             <PrimaryButton
               label={t('table.add')}
-              disabled={!canAct || !countOk || !state.rules.allowBelieveOnLastCard}
+              disabled={addControlDisabled({
+                canAct,
+                countOk,
+                allowBelieveOnLastCard: state.rules.allowBelieveOnLastCard,
+              })}
               onPress={() => {
                 dispatch({ type: 'add', playerId: self.id, cardIds: selected });
                 setSelected([]);

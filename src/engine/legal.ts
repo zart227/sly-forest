@@ -49,7 +49,7 @@ function playActions(state: GameState, playerId: string, hand: readonly Card[]):
 }
 
 function addActions(state: GameState, playerId: string, hand: readonly Card[]): GameAction[] {
-  if (state.claim === null || !state.rules.allowBelieveOnLastCard) {
+  if (state.claim === null) {
     return [];
   }
   return subsets(hand, state.rules.minCardsPerMove, state.rules.maxCardsPerMove).map((cards) => ({

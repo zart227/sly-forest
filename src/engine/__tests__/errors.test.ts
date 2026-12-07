@@ -98,21 +98,7 @@ describe('rule errors', () => {
     }
   });
 
-  it('rejects adding when the rules forbid it and when an empty hand is waiting', () => {
-    const blocked = makeState(
-      {
-        p0: [animal('f1', 'fox'), animal('f2', 'fox')],
-        p1: [animal('h1', 'hare'), animal('h2', 'hare')],
-      },
-      { rules: { allowBelieveOnLastCard: false } },
-    );
-    const started = play(blocked, 'p0', 'fox', ['f1']);
-    const added = applyAction(started, { type: 'add', playerId: 'p1', cardIds: ['h1'] });
-    expect(added.ok).toBe(false);
-    if (!added.ok) {
-      expect(added.error.code).toBe('cannotBelieve');
-    }
-
+  it('rejects an add while an empty hand is waiting and an accept when belief is off', () => {
     const pending = play(
       makeState({
         p0: [animal('f1', 'fox')],
