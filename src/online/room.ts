@@ -18,7 +18,7 @@ import {
 } from './constants';
 import { deriveKey, hashPassword, openState, sealState, verifyPassword } from './crypto';
 import { seatPlayerId, toPrivateView } from './redact';
-import type { OnlineErrorCode, RoomFailure, RoomOutcome, RoomRecord, RoomSuccess, Seat } from './types';
+import type { ClientAction, OnlineErrorCode, RoomFailure, RoomOutcome, RoomRecord, RoomSuccess, Seat } from './types';
 
 export type CreateRoomInput = {
   readonly id: string;
@@ -52,6 +52,14 @@ export type StartMatchInput = ActorInput & { readonly key: string; readonly seed
 export type HeartbeatInput = { readonly actorUserId: string; readonly key: string; readonly now: number };
 
 export type LeaveInput = HeartbeatInput;
+
+export type ApplyRoomActionInput = {
+  readonly actorUserId: string;
+  readonly key: string;
+  readonly expectedVersion: number;
+  readonly action: ClientAction;
+  readonly now: number;
+};
 
 type DecideFn = (level: BotLevel, view: BotView, rng: Rng) => GameAction;
 
@@ -582,6 +590,59 @@ export async function runBotStep(
   };
   const botPending = applied.state.phase === 'playing' && nextPlayer?.isBot === true;
   return success(next, null, viewActor(next), applied.state, { botPending });
+}
+
+function toGameAction(playerId: string, action: ClientAction): GameAction {
+  switch (action.type) {
+    case 'play':
+      return { type: 'play', playerId, cardIds: action.cardIds, claim: action.claim };
+    case 'add':
+      return { type: 'add', playerId, cardIds: action.cardIds };
+    case 'challenge':
+      return action.revealCardIds === undefined
+        ? { type: 'challenge', playerId }
+        : { type: 'challenge', playerId, revealCardIds: action.revealCardIds };
+    case 'accept':
+      return { type: 'accept', playerId };
+    default: {
+      const unreachable: never = action;
+      return unreachable;
+    }
+  }
+}
+
+export async function applyRoomAction(room: RoomRecord, input: ApplyRoomActionInput): Promise<RoomOutcome> {
+  if (input.expectedVersion !== room.version) {
+    return fail('room.conflict', room);
+  }
+  if (!room.sealed) {
+    return fail('room.badKey', room);
+  }
+  const state = await openState(room.sealed, input.key, room.id, room.version);
+  if (!state) {
+    return fail('room.badKey', room);
+  }
+
+  const actor = room.seats.find((seat) => seat.userId === input.actorUserId && !seat.isBot);
+  if (!actor) {
+    return fail('room.seatGone', room);
+  }
+
+  const applied = applyAction(state, toGameAction(seatPlayerId(actor.slot), input.action));
+  if (!applied.ok) {
+    return fail(applied.error.code, room);
+  }
+
+  const version = room.version + 1;
+  const finished = applied.state.phase === 'finished';
+  const next: RoomRecord = {
+    ...room,
+    version,
+    sealed: await sealState(applied.state, input.key, room.id, version),
+    status: finished ? 'finished' : room.status,
+    finishedAt: finished ? input.now : room.finishedAt,
+  };
+  return success(next, null, input.actorUserId, applied.state, { botPending: currentIsBot(applied.state) });
 }
 
 export function takeCode(
