@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { humanChallenge } from '@/app/challengeChoice';
-import { acceptControlDisabled, addControlDisabled } from '@/app/tableControls';
+import { humanChallenge } from '@/features/table/challengeChoice';
+import { acceptControlDisabled, addControlDisabled } from '@/features/table/tableControls';
 import { tableBackground } from '@/assets';
 import { Card } from '@/components/Card';
 import { ClaimBubble } from '@/components/ClaimBubble';
