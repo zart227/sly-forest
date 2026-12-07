@@ -72,7 +72,7 @@ export default function TableScreen() {
 
   return (
     <View style={styles.screen}>
-      <Image source={tableBackground} style={StyleSheet.absoluteFillObject} contentFit="cover" />
+      <Image source={tableBackground} style={StyleSheet.absoluteFill} contentFit="cover" />
       <View style={styles.top}>
         {opponents.map((player, index) => (
           <PlayerSeat
