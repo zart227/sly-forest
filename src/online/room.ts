@@ -206,15 +206,13 @@ export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<Room
     return fail('room.denied', working);
   }
 
-  working = { ...working, failedAttempts: 0, lockedUntil: null };
-
   if (existing) {
     const seats = working.seats.map((seat) =>
       seat.userId === input.actorUserId
         ? { ...seat, name, lastSeenAt: input.now, presence: 'online' as const }
         : seat,
     );
-    working = { ...working, seats };
+    working = { ...working, seats, failedAttempts: 0, lockedUntil: null };
     const key = await deriveKey(input.password!, working.id, iterations);
     return success(working, key, input.actorUserId, null);
   }
@@ -235,7 +233,7 @@ export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<Room
     lastSeenAt: input.now,
     reconnectUntil: null,
   };
-  working = { ...working, seats: [...working.seats, guestSeat] };
+  working = { ...working, seats: [...working.seats, guestSeat], failedAttempts: 0, lockedUntil: null };
   const key = await deriveKey(input.password!, working.id, iterations);
   return success(working, key, input.actorUserId, null);
 }

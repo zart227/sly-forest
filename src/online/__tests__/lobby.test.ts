@@ -44,6 +44,24 @@ describe('lobby', () => {
     expect(again.ok).toBe(true);
   });
 
+  it('keeps failed attempts when the room is full', async () => {
+    let room = await hostRoom();
+    for (let bot = 0; bot < 5; bot += 1) {
+      const added = await addBot(room, { actorUserId: 'host', level: 'easy', now });
+      expect(added.ok).toBe(true);
+      if (added.ok) {
+        room = added.room;
+      }
+    }
+    room = { ...room, failedAttempts: 4 };
+    const full = await joinRoom(room, { actorUserId: 'newbie', name: 'Cy', password: 'forest', now, ...fast });
+    expect(full.ok).toBe(false);
+    if (!full.ok) {
+      expect(full.error).toBe('room.full');
+      expect(full.room?.failedAttempts).toBe(4);
+    }
+  });
+
   it('lets only the host add, remove, and kick in the lobby, then start from 2 seats', async () => {
     let room = await hostRoom();
     const stranger = await addBot(room, { actorUserId: 'guest', level: 'easy', now });
