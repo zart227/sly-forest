@@ -300,14 +300,14 @@ export class RoomStore {
 
   static fromEnv(): RoomStore {
     const url = denoEnv('SUPABASE_URL');
-    const databaseUrl = denoEnv('SUPABASE_DB_URL');
+    const databaseUrl = denoEnv('ROOM_DATABASE_URL');
     const key = serviceRoleKey();
     if (!url || !databaseUrl || !key) {
       const missing = new Error('MissingEnv');
       missing.name = 'MissingEnv';
       throw missing;
     }
-    // Data API returns PGRST106 for schema private, so rows go through SUPABASE_DB_URL.
+    // Data API returns PGRST106 for schema private, so rows go through ROOM_DATABASE_URL.
     const sql = postgres(databaseUrl, { prepare: false, max: 3, idle_timeout: 20, connect_timeout: 10 });
     return new RoomStore(sql, createRealtimeClient(url, key));
   }
