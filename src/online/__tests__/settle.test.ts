@@ -151,6 +151,28 @@ describe('settle', () => {
     }
   });
 
+  it('refreshes lobby presence without a sealed match', async () => {
+    const created = await createRoom({
+      id: 'room-3',
+      code: '000333',
+      actorUserId: 'host',
+      name: 'Ann',
+      password: 'forest',
+      specialCards: false,
+      now,
+      ...fast,
+    });
+    if (!created.ok) {
+      throw new Error('create');
+    }
+    const beat = await heartbeat(created.room, { actorUserId: 'host', key: 'dummy', now: now + 1_000 });
+    expect(beat.ok).toBe(true);
+    if (beat.ok) {
+      expect(beat.room.seats[0]?.presence).toBe('online');
+      expect(beat.room.seats[0]?.lastSeenAt).toBeGreaterThan(created.room.seats[0]!.lastSeenAt);
+    }
+  });
+
   it('plays one s1 action from a hand-only bot view', async () => {
     const idle = await runBotStep(room, key, now, () => {
       throw new Error('human turn');

@@ -483,6 +483,13 @@ export async function settleRoom(room: RoomRecord, key: string, now: number): Pr
 }
 
 export async function heartbeat(room: RoomRecord, input: HeartbeatInput): Promise<RoomOutcome> {
+  if (room.status === 'lobby') {
+    const touched = touchHuman(room, input.actorUserId, input.now);
+    if (!touched) {
+      return fail('room.seatGone', room);
+    }
+    return success(touched, null, input.actorUserId, null);
+  }
   const settled = await openAndSettle(room, input.key, input.now);
   if (!settled.ok) {
     return settled;
