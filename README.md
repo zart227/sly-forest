@@ -1,0 +1,37 @@
+# Хитрый лес (`sly-forest`)
+
+Карточная игра на блеф для 2–6 игроков. React Native, Expo SDK 58, TypeScript.
+
+## Запуск
+
+Нужен Node 22.13+.
+
+```bash
+npm install
+npm start
+```
+
+Development build: `npx eas build --profile development`. Expo Go для SDK 58 может ещё не поддерживать все модули (MMKV).
+
+## Проверки
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run check-assets
+npm run simulate
+```
+
+Плейсхолдеры картинок и звуков: `npm run placeholders`.
+
+## Документация
+
+- [docs/overview.md](docs/overview.md) — концепция и архитектура
+- [docs/rules.md](docs/rules.md) — правила
+- [docs/PLAN.md](docs/PLAN.md) — этапы
+- [docs/QA.md](docs/QA.md) — ручной QA
+- [docs/privacy.md](docs/privacy.md) — черновик политики
+- [docs/store-copy.md](docs/store-copy.md) — тексты магазинов
+
+Bundle id сейчас `com.slyforest.app`. Перед релизом замените на `com.<ник>.slyforest`.

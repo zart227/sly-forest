@@ -1,0 +1,151 @@
+{
+  "menu": {
+    "title": "Sly Forest",
+    "play": "Play",
+    "rules": "Rules",
+    "settings": "Settings",
+    "tutorial": "Tutorial",
+    "demo": "Animation demo",
+    "continue": "Continue match"
+  },
+  "mode": {
+    "title": "Mode",
+    "bots": "Versus bots",
+    "pass": "Pass the phone",
+    "online": "Online",
+    "soon": "soon"
+  },
+  "setup": {
+    "title": "Match",
+    "players": "Players",
+    "level": "Bot level",
+    "specials": "Special cards",
+    "start": "Start",
+    "you": "You",
+    "name": "Name {{index}}"
+  },
+  "levels": {
+    "easy": "Easy",
+    "medium": "Medium",
+    "hard": "Hard"
+  },
+  "animals": {
+    "bear": "bears",
+    "hedgehog": "hedgehogs",
+    "fox": "foxes",
+    "hare": "hares",
+    "owl": "owls",
+    "squirrel": "squirrels",
+    "wolf": "wolves",
+    "badger": "badgers",
+    "deer": "deer"
+  },
+  "specials": {
+    "chameleon": "chameleon",
+    "dormouse": "dormouse",
+    "raven": "raven"
+  },
+  "table": {
+    "play": "Play",
+    "add": "Add cards",
+    "challenge": "No way",
+    "accept": "I believe",
+    "said": "{{count}} × {{animal}}",
+    "yourTurn": "Your turn",
+    "botTurn": "Opponent's turn",
+    "count": "Pick {{min}} to {{max}} cards",
+    "cards": "{{count}}"
+  },
+  "cover": {
+    "pass": "Pass the phone to {{name}}",
+    "ready": "I am {{name}}. Show my cards"
+  },
+  "reveal": {
+    "caught": "Caught!",
+    "honest": "Honest!",
+    "continue": "Continue",
+    "burned": "The pile is gone"
+  },
+  "results": {
+    "title": "Results",
+    "winner": "{{name}} wins",
+    "loser": "{{name}} loses",
+    "again": "Play again",
+    "menu": "Menu"
+  },
+  "tutorial": {
+    "title": "Tutorial",
+    "next": "Next",
+    "done": "Play",
+    "steps": [
+      "Play 1 to 5 cards face down and name one animal.",
+      "The next player adds cards of that animal or says they do not believe you.",
+      "If the opened card does not match, the liar takes the pile. If it matches, the doubter takes it.",
+      "Four of a kind are discarded at once. The first player with an empty hand, after the claim is accepted or proven, wins."
+    ]
+  },
+  "rules": {
+    "title": "Rules",
+    "body": "36 cards: 9 animals, 4 copies each. A turn is 1 to 5 cards and one animal name. A challenge opens one card from the latest play. Four of a kind leave the table immediately. Special cards are off in this version and have no effect."
+  },
+  "settings": {
+    "title": "Settings",
+    "sound": "Sound",
+    "music": "Music",
+    "haptics": "Vibration",
+    "language": "Language",
+    "system": "System",
+    "russian": "Русский",
+    "english": "English",
+    "motion": "Reduce motion"
+  },
+  "demo": {
+    "title": "Animation demo",
+    "deal": "Deal",
+    "fan": "Hand fan",
+    "place": "Play cards",
+    "claim": "Claim",
+    "tension": "Pause",
+    "flip": "Flip",
+    "caught": "Caught",
+    "honest": "Honest",
+    "swoosh": "Take pile",
+    "quad": "Four of a kind",
+    "turn": "Turn ring",
+    "chameleon": "Chameleon",
+    "sleep": "Dormouse",
+    "magnifier": "Raven",
+    "win": "Win",
+    "lose": "Loss",
+    "button": "Button"
+  },
+  "a11y": {
+    "card": "Card {{name}}",
+    "back": "Face-down card",
+    "avatar": "Player {{name}}, cards {{count}}",
+    "pile": "Pile, {{count}} cards",
+    "selected": "selected"
+  },
+  "common": {
+    "back": "Back",
+    "on": "on",
+    "off": "off"
+  },
+  "errors": {
+    "gameOver": "The match is already over",
+    "unknownPlayer": "Unknown player",
+    "outOfTurn": "It is another player's turn",
+    "tooManyCards": "Too many cards",
+    "tooFewCards": "Too few cards",
+    "duplicateCards": "That card was listed twice",
+    "cardsNotInHand": "Those cards are not in the hand",
+    "claimAlreadyActive": "A claim is already active",
+    "noActiveClaim": "A claim is required first",
+    "cannotBelieve": "This claim must be opened",
+    "mustResolveEmptyHand": "Check the last card first",
+    "nothingToAccept": "There is nothing to accept",
+    "emptyPile": "The pile is empty",
+    "invalidReveal": "That card cannot be opened",
+    "revealCountMismatch": "Open a different number of cards"
+  }
+}

@@ -1,0 +1,70 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# typescript
+*.tsbuildinfo
+
+# tests and caches
+coverage/
+.eslintcache
+*.log
+
+# local env files
+.env
+.env.*
+!.env.example
+
+# IDE
+.idea/
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Expo starter demo assets, not used by the app
+assets/images/expo-badge.png
+assets/images/expo-badge-white.png
+assets/images/expo-logo.png
+assets/images/logo-glow.png
+assets/images/react-logo.png
+assets/images/react-logo@2x.png
+assets/images/react-logo@3x.png
+assets/images/tutorial-web.png
+assets/images/tabIcons/
+
+# output of scripts/reset-project.js
+example
+
+# generated native folders
+/ios
+/android
