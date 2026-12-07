@@ -1,7 +1,9 @@
-import { createGame } from '@/engine';
-import type { BotLevel } from '@/engine';
+import { decide } from '@/bots';
+import { applyAction, createGame, createRng, toBotView } from '@/engine';
+import type { BotLevel, BotView, GameAction, GameState, Rng } from '@/engine';
 import {
   CODE_LENGTH,
+  GRACE_MS,
   LOCK_AFTER,
   LOCK_MS,
   LOBBY_IDLE_MS,
@@ -12,8 +14,9 @@ import {
   PASSWORD_MAX,
   PASSWORD_MIN,
   PBKDF2_ITERATIONS,
+  STALE_MS,
 } from './constants';
-import { deriveKey, hashPassword, sealState, verifyPassword } from './crypto';
+import { deriveKey, hashPassword, openState, sealState, verifyPassword } from './crypto';
 import { seatPlayerId, toPrivateView } from './redact';
 import type { OnlineErrorCode, RoomFailure, RoomOutcome, RoomRecord, RoomSuccess, Seat } from './types';
 
@@ -45,6 +48,12 @@ export type KickSeatInput = ActorInput & { readonly slot: number };
 export type RemoveBotInput = ActorInput & { readonly slot: number };
 
 export type StartMatchInput = ActorInput & { readonly key: string; readonly seed: number };
+
+export type HeartbeatInput = { readonly actorUserId: string; readonly key: string; readonly now: number };
+
+export type LeaveInput = HeartbeatInput;
+
+type DecideFn = (level: BotLevel, view: BotView, rng: Rng) => GameAction;
 
 function fail(error: OnlineErrorCode, room: RoomRecord | null = null): RoomFailure {
   return { ok: false, error, room };
@@ -187,6 +196,9 @@ export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<Room
   const existing = working.seats.find((seat) => seat.userId === input.actorUserId) ?? null;
   if (!existing && working.status !== 'lobby') {
     if (working.status === 'playing') {
+      if (working.seats.some((seat) => seat.replaced)) {
+        return fail('room.seatGone');
+      }
       return fail('room.notLobby');
     }
     return fail('room.closed');
@@ -197,8 +209,7 @@ export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<Room
     return fail('room.badRequest');
   }
 
-  const passwordOk =
-    input.password !== null && (await verifyPassword(input.password, working.passwordHash));
+  const passwordOk = input.password !== null && (await verifyPassword(input.password, working.passwordHash));
   if (!passwordOk) {
     const failedAttempts = working.failedAttempts + 1;
     const lockedUntil = failedAttempts >= LOCK_AFTER ? input.now + LOCK_MS : working.lockedUntil;
@@ -209,7 +220,7 @@ export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<Room
   if (existing) {
     const seats = working.seats.map((seat) =>
       seat.userId === input.actorUserId
-        ? { ...seat, name, lastSeenAt: input.now, presence: 'online' as const }
+        ? { ...seat, name, lastSeenAt: input.now, presence: 'online' as const, reconnectUntil: null }
         : seat,
     );
     working = { ...working, seats, failedAttempts: 0, lockedUntil: null };
@@ -344,6 +355,226 @@ export async function startMatch(room: RoomRecord, input: StartMatchInput): Prom
     sealed,
   };
   return success(next, null, input.actorUserId, state);
+}
+
+type Settled =
+  | { readonly ok: true; readonly room: RoomRecord; readonly state: GameState; readonly botPending: boolean }
+  | RoomFailure;
+
+function viewActor(room: RoomRecord): string {
+  return room.seats.find((seat) => seat.userId !== null)?.userId ?? room.hostUserId;
+}
+
+function humansRemain(seats: readonly Seat[]): boolean {
+  return seats.some((seat) => seat.isBot === false);
+}
+
+function currentIsBot(state: GameState): boolean {
+  return state.phase === 'playing' && state.players[state.currentPlayerIndex]?.isBot === true;
+}
+
+function markReconnecting(seat: Seat, at: number): Seat {
+  if (seat.userId === null || seat.isBot || at < seat.lastSeenAt + STALE_MS) {
+    return seat;
+  }
+  if (seat.presence === 'reconnecting' && seat.reconnectUntil !== null) {
+    return seat;
+  }
+  return {
+    ...seat,
+    presence: 'reconnecting',
+    reconnectUntil: seat.reconnectUntil ?? seat.lastSeenAt + STALE_MS + GRACE_MS,
+  };
+}
+
+function asReplacedSeat(seat: Seat): Seat {
+  return {
+    ...seat,
+    userId: null,
+    isBot: true,
+    botLevel: 'medium',
+    presence: 'replaced',
+    replaced: true,
+    reconnectUntil: null,
+  };
+}
+
+function replacePlayers(state: GameState, slots: ReadonlySet<number>): GameState {
+  if (slots.size === 0) {
+    return state;
+  }
+  const ids = new Set(Array.from(slots, (slot) => seatPlayerId(slot)));
+  return {
+    ...state,
+    players: state.players.map((player) =>
+      ids.has(player.id) ? { ...player, isBot: true, botLevel: 'medium' } : player,
+    ),
+  };
+}
+
+async function openAndSettle(room: RoomRecord, key: string, at: number): Promise<Settled> {
+  if (!room.sealed) {
+    return fail('room.badKey', room);
+  }
+  const state = await openState(room.sealed, key, room.id, room.version);
+  if (!state) {
+    return fail('room.badKey', room);
+  }
+  if (room.status !== 'playing') {
+    return { ok: true, room, state, botPending: false };
+  }
+
+  let changed = false;
+  const marked = room.seats.map((seat) => {
+    const next = markReconnecting(seat, at);
+    if (next !== seat) {
+      changed = true;
+    }
+    return next;
+  });
+
+  const replaced = new Set<number>();
+  const seats = marked.map((seat) => {
+    if (seat.isBot || seat.replaced || seat.reconnectUntil === null || at < seat.reconnectUntil) {
+      return seat;
+    }
+    replaced.add(seat.slot);
+    changed = true;
+    return asReplacedSeat(seat);
+  });
+
+  const nextState = replacePlayers(state, replaced);
+  const abandoning = !humansRemain(seats);
+  if (!changed && !abandoning) {
+    return { ok: true, room, state: nextState, botPending: currentIsBot(nextState) };
+  }
+
+  const status = abandoning ? 'abandoned' : room.status;
+  const finishedAt = abandoning ? at : room.finishedAt;
+  let nextRoom: RoomRecord = { ...room, seats, status, finishedAt };
+  if (changed) {
+    const version = room.version + 1;
+    nextRoom = { ...nextRoom, version, sealed: await sealState(nextState, key, room.id, version) };
+  }
+  return { ok: true, room: nextRoom, state: nextState, botPending: !abandoning && currentIsBot(nextState) };
+}
+
+function touchHuman(room: RoomRecord, actorUserId: string, at: number): RoomRecord | null {
+  const actor = room.seats.find((seat) => seat.userId === actorUserId && !seat.isBot);
+  if (!actor) {
+    return null;
+  }
+  return {
+    ...room,
+    seats: room.seats.map((seat) =>
+      seat.slot === actor.slot ? { ...seat, presence: 'online', reconnectUntil: null, lastSeenAt: at } : seat,
+    ),
+  };
+}
+
+export async function settleRoom(room: RoomRecord, key: string, now: number): Promise<RoomOutcome> {
+  const settled = await openAndSettle(room, key, now);
+  if (!settled.ok) {
+    return settled;
+  }
+  return success(settled.room, null, viewActor(settled.room), settled.state, {
+    botPending: settled.botPending,
+  });
+}
+
+export async function heartbeat(room: RoomRecord, input: HeartbeatInput): Promise<RoomOutcome> {
+  const settled = await openAndSettle(room, input.key, input.now);
+  if (!settled.ok) {
+    return settled;
+  }
+  const touched = touchHuman(settled.room, input.actorUserId, input.now);
+  if (!touched) {
+    return fail('room.seatGone', settled.room);
+  }
+  return success(touched, null, input.actorUserId, settled.state, { botPending: settled.botPending });
+}
+
+export async function leaveRoom(room: RoomRecord, input: LeaveInput): Promise<RoomOutcome> {
+  if (room.status === 'lobby') {
+    if (room.hostUserId === input.actorUserId) {
+      return success({ ...room, status: 'closed' }, null, input.actorUserId, null, { deleteRoom: true });
+    }
+    const seats = room.seats.filter((seat) => seat.userId !== input.actorUserId);
+    if (seats.length === room.seats.length) {
+      return fail('room.seatGone', room);
+    }
+    return success({ ...room, seats }, null, input.actorUserId, null);
+  }
+
+  if (room.status !== 'playing') {
+    return fail('room.closed', room);
+  }
+
+  if (!room.sealed) {
+    return fail('room.badKey', room);
+  }
+  const state = await openState(room.sealed, input.key, room.id, room.version);
+  if (!state) {
+    return fail('room.badKey', room);
+  }
+
+  const actor = room.seats.find((seat) => seat.userId === input.actorUserId && !seat.isBot);
+  if (!actor) {
+    return fail('room.seatGone', room);
+  }
+
+  const seats = room.seats.map((seat) => (seat.slot === actor.slot ? asReplacedSeat(seat) : seat));
+  const nextState = replacePlayers(state, new Set([actor.slot]));
+  const abandoning = !humansRemain(seats);
+  const version = room.version + 1;
+  const next: RoomRecord = {
+    ...room,
+    seats,
+    version,
+    sealed: await sealState(nextState, input.key, room.id, version),
+    status: abandoning ? 'abandoned' : room.status,
+    finishedAt: abandoning ? input.now : room.finishedAt,
+  };
+  return success(next, null, input.actorUserId, nextState, {
+    botPending: !abandoning && currentIsBot(nextState),
+  });
+}
+
+export async function runBotStep(
+  room: RoomRecord,
+  key: string,
+  _now: number,
+  decideFn: DecideFn = decide,
+): Promise<RoomOutcome> {
+  if (!room.sealed) {
+    return fail('room.badKey', room);
+  }
+  const state = await openState(room.sealed, key, room.id, room.version);
+  if (!state) {
+    return fail('room.badKey', room);
+  }
+
+  const current = state.players[state.currentPlayerIndex];
+  if (room.status !== 'playing' || state.phase !== 'playing' || !current?.isBot) {
+    return success(room, null, viewActor(room), state, { botPending: false });
+  }
+
+  const rng = createRng((state.seed + state.turnNumber * 997) >>> 0);
+  const action = decideFn(current.botLevel ?? 'medium', toBotView(state, current.id), rng);
+  const applied = applyAction(state, action);
+  if (!applied.ok) {
+    return fail(applied.error.code, room);
+  }
+
+  const version = room.version + 1;
+  const nextPlayer = applied.state.players[applied.state.currentPlayerIndex];
+  const next: RoomRecord = {
+    ...room,
+    version,
+    sealed: await sealState(applied.state, key, room.id, version),
+  };
+  const botPending = applied.state.phase === 'playing' && nextPlayer?.isBot === true;
+  return success(next, null, viewActor(next), applied.state, { botPending });
 }
 
 export function takeCode(

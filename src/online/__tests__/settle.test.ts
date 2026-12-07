@@ -1,0 +1,208 @@
+import type { BotLevel, BotView, GameAction, Rng } from '@/engine';
+import { openState, sealState } from '../crypto';
+import { GRACE_MS, STALE_MS } from '../constants';
+import { createRoom, heartbeat, joinRoom, leaveRoom, runBotStep, settleRoom, startMatch } from '../room';
+import type { RoomRecord } from '../types';
+
+const now = 1_700_000_000_000;
+const fast = { iterations: 1_000 };
+
+async function openedHand(room: RoomRecord, key: string, playerId: string) {
+  if (!room.sealed) {
+    return undefined;
+  }
+  const state = await openState(room.sealed, key, room.id, room.version);
+  return state?.players.find((player) => player.id === playerId)?.hand;
+}
+
+async function startedRoom(): Promise<{ room: RoomRecord; key: string }> {
+  const created = await createRoom({
+    id: 'room-1',
+    code: '000111',
+    actorUserId: 'host',
+    name: 'Ann',
+    password: 'forest',
+    specialCards: false,
+    now,
+    ...fast,
+  });
+  if (!created.ok || !created.key) {
+    throw new Error('create');
+  }
+  const joined = await joinRoom(created.room, {
+    actorUserId: 'guest',
+    name: 'Bo',
+    password: 'forest',
+    now,
+    ...fast,
+  });
+  if (!joined.ok) {
+    throw new Error(joined.error);
+  }
+  const started = await startMatch(joined.room, { actorUserId: 'host', key: created.key, seed: 11, now });
+  if (!started.ok) {
+    throw new Error('start');
+  }
+  return { room: started.room, key: created.key };
+}
+
+describe('settle', () => {
+  let room: RoomRecord;
+  let key: string;
+
+  beforeEach(async () => {
+    const started = await startedRoom();
+    room = started.room;
+    key = started.key;
+  });
+
+  it('waits until the deadline and then seats a medium bot on the same cards', async () => {
+    const before = await openedHand(room, key, 's1');
+    const waiting = await heartbeat(room, {
+      actorUserId: 'host',
+      key,
+      now: room.seats[1]!.lastSeenAt + 15_000,
+    });
+    expect(waiting.ok && waiting.room.seats[1]?.presence).toBe('reconnecting');
+    expect(waiting.ok && waiting.room.seats[1]?.reconnectUntil).toBe(
+      room.seats[1]!.lastSeenAt + STALE_MS + GRACE_MS,
+    );
+    expect(await openedHand(waiting.ok ? waiting.room : room, key, 's1')).toEqual(before);
+    const due = waiting.ok ? (waiting.room.seats[1]?.reconnectUntil ?? 0) : 0;
+    const replaced = await heartbeat(waiting.ok ? waiting.room : room, {
+      actorUserId: 'host',
+      key,
+      now: due,
+    });
+    expect(replaced.ok).toBe(true);
+    if (replaced.ok) {
+      expect(replaced.room.seats[1]).toMatchObject({
+        isBot: true,
+        botLevel: 'medium',
+        replaced: true,
+        name: 'Bo',
+        userId: null,
+        presence: 'replaced',
+      });
+      expect(await openedHand(replaced.room, key, 's1')).toEqual(before);
+    }
+  });
+
+  it('rejects another phone and leaves the cards sealed', async () => {
+    const before = await openedHand(room, key, 's1');
+    const gone = await leaveRoom(room, { actorUserId: 'guest', key, now });
+    const thief = await joinRoom(gone.ok ? gone.room : room, {
+      actorUserId: 'thief',
+      name: 'Cy',
+      password: 'forest',
+      now,
+      iterations: 1_000,
+    });
+    expect(thief.ok).toBe(false);
+    if (!thief.ok) {
+      expect(thief.error).toBe('room.seatGone');
+      expect(thief.room).toBeNull();
+    }
+    expect(await openedHand(gone.ok ? gone.room : room, key, 's1')).toEqual(before);
+  });
+
+  it('abandons a match when the last human leaves', async () => {
+    const first = await leaveRoom(room, { actorUserId: 'guest', key, now });
+    const mid = first.ok ? first.room : room;
+    const hand = await openedHand(mid, key, 's1');
+    const second = await leaveRoom(mid, { actorUserId: 'host', key, now });
+    expect(second.ok).toBe(true);
+    if (second.ok) {
+      expect(second.room.status).toBe('abandoned');
+      expect(second.view.winnerSlot).toBeNull();
+      expect(second.botPending).toBe(false);
+      expect(await openedHand(second.room, key, 's1')).toEqual(hand);
+    }
+  });
+
+  it('returns room.badKey and the original room when the seal does not open', async () => {
+    const bad = await settleRoom(room, 'not-the-key', now);
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) {
+      expect(bad.error).toBe('room.badKey');
+      expect(bad.room).toEqual(room);
+    }
+  });
+
+  it('closes the lobby when the host leaves', async () => {
+    const created = await createRoom({
+      id: 'room-2',
+      code: '000222',
+      actorUserId: 'host',
+      name: 'Ann',
+      password: 'forest',
+      specialCards: false,
+      now,
+      ...fast,
+    });
+    if (!created.ok || !created.key) {
+      throw new Error('create');
+    }
+    const left = await leaveRoom(created.room, { actorUserId: 'host', key: created.key, now });
+    expect(left.ok).toBe(true);
+    if (left.ok) {
+      expect(left.room.status).toBe('closed');
+      expect(left.deleteRoom).toBe(true);
+    }
+  });
+
+  it('plays one s1 action from a hand-only bot view', async () => {
+    const idle = await runBotStep(room, key, now, () => {
+      throw new Error('human turn');
+    });
+    expect(idle.ok).toBe(true);
+    if (idle.ok) {
+      expect(idle.botPending).toBe(false);
+      expect(idle.room).toEqual(room);
+    }
+
+    const gone = await leaveRoom(room, { actorUserId: 'guest', key, now });
+    if (!gone.ok || !gone.room.sealed) {
+      throw new Error('sealed');
+    }
+    const opened = await openState(gone.room.sealed, key, gone.room.id, gone.room.version);
+    if (!opened) {
+      throw new Error('open');
+    }
+    const index = opened.players.findIndex((player) => player.id === 's1');
+    const sealed = await sealState(
+      { ...opened, currentPlayerIndex: index },
+      key,
+      gone.room.id,
+      gone.room.version,
+    );
+    const turned: RoomRecord = { ...gone.room, sealed };
+    const before = await openedHand(turned, key, 's1');
+
+    const seen: { view: BotView | null; action: GameAction | null } = { view: null, action: null };
+    const decideFn = (level: BotLevel, next: BotView, _rng: Rng): GameAction => {
+      seen.view = next;
+      const card = next.hand[0];
+      if (level !== 'medium' || !card || card.kind !== 'animal') {
+        throw new Error('expected a medium bot and an animal card');
+      }
+      const play: GameAction = { type: 'play', playerId: 's1', cardIds: [card.id], claim: card.animal };
+      seen.action = play;
+      return play;
+    };
+
+    const stepped = await runBotStep(turned, key, now, decideFn);
+    expect(seen.action?.playerId).toBe('s1');
+    expect(seen.view?.hand).toEqual(before);
+    expect(
+      seen.view?.players.every((player) => typeof player.cardCount === 'number' && !('hand' in player)),
+    ).toBe(true);
+    expect(stepped.ok).toBe(true);
+    if (stepped.ok && stepped.room.sealed) {
+      expect(stepped.room.version).toBe(turned.version + 1);
+      const after = await openState(stepped.room.sealed, key, stepped.room.id, stepped.room.version);
+      expect(after?.history[after.history.length - 1]).toMatchObject({ type: 'play', playerId: 's1' });
+      expect(stepped.botPending).toBe(false);
+    }
+  });
+});
