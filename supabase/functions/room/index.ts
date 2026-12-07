@@ -26,7 +26,7 @@ import {
   type RoomRecord,
   type RoomSuccess,
 } from '../../../src/online/index.ts';
-import { RoomStore } from './store.ts';
+import { RoomStore, type LockedRoom, type WriteResult } from './store.ts';
 
 type BotLevelName = 'easy' | 'medium' | 'hard';
 
@@ -350,15 +350,30 @@ function roomChanged(before: RoomRecord, after: RoomRecord): boolean {
   });
 }
 
-async function persist(
-  before: RoomRecord,
-  after: RoomRecord,
-  expectedVersion: number,
-): Promise<'saved' | 'conflict' | 'unchanged'> {
-  if (!roomChanged(before, after)) {
+function lockLost(): never {
+  const error = new Error('LockLost');
+  error.name = 'LockLost';
+  throw error;
+}
+
+async function persistInLock(ctx: LockedRoom, basis: RoomRecord, outcome: RoomOutcome): Promise<WriteResult> {
+  if (!outcome.ok) {
+    if (!outcome.room) {
+      return 'unchanged';
+    }
+    if (!roomChanged(basis, outcome.room)) {
+      return 'unchanged';
+    }
+    return ctx.write(basis, outcome.room);
+  }
+  if (outcome.deleteRoom) {
+    await ctx.remove();
+    return 'saved';
+  }
+  if (!roomChanged(basis, outcome.room)) {
     return 'unchanged';
   }
-  return store().saveRoom(after, expectedVersion);
+  return ctx.write(basis, outcome.room);
 }
 
 function visibleStamp(room: RoomRecord): string {
@@ -427,32 +442,30 @@ async function runBots(roomId: string, key: string): Promise<void> {
   try {
     for (let step = 0; step < MAX_BOT_STEPS; step += 1) {
       await sleep(BOT_DELAY_MS);
-      const room = await store().loadById(roomId);
-      if (!room || room.status !== 'playing') {
-        if (room) {
-          await store().broadcast(room.id, room.version);
+      const judged = await store().withLock(roomId, async (ctx) => {
+        if (ctx.fresh.status !== 'playing') {
+          return { stop: true as const, room: ctx.fresh };
         }
+        const outcome = await runBotStep(ctx.fresh, key, Date.now());
+        const written = await persistInLock(ctx, ctx.fresh, outcome);
+        if (written === 'conflict') {
+          lockLost();
+        }
+        if (written === 'blocked') {
+          return { stop: true as const, room: ctx.fresh };
+        }
+        return { stop: false as const, outcome, version: outcome.room?.version ?? ctx.fresh.version };
+      });
+      if (!judged.found) {
         return;
       }
-      const outcome = await runBotStep(room, key, Date.now());
+      if (judged.value.stop) {
+        await store().broadcast(judged.value.room.id, judged.value.room.version);
+        return;
+      }
+      const outcome = judged.value.outcome;
       if (!outcome.ok) {
-        if (outcome.room) {
-          await persist(room, outcome.room, room.version);
-        }
-        await store().broadcast(room.id, outcome.room?.version ?? room.version);
-        return;
-      }
-      if (outcome.deleteRoom) {
-        await store().broadcast(outcome.room.id, outcome.room.version);
-        await store().deleteRoom(outcome.room.id);
-        return;
-      }
-      const saved = await persist(room, outcome.room, room.version);
-      if (saved === 'conflict') {
-        const latest = await store().loadById(roomId);
-        if (latest) {
-          await store().broadcast(latest.id, latest.version);
-        }
+        await store().broadcast(roomId, judged.value.version);
         return;
       }
       if (!outcome.botPending) {
@@ -502,17 +515,13 @@ async function loadRoom(id: string, now: number): Promise<RoomRecord | 'missing'
   return room;
 }
 
-async function commit(
+async function finish(
   outcome: RoomOutcome,
-  expectedVersion: number,
+  before: RoomRecord,
   actorUserId: string,
   requestKey: string | null,
-  before: RoomRecord,
 ): Promise<Response> {
   if (!outcome.ok) {
-    if (outcome.room) {
-      await persist(before, outcome.room, expectedVersion);
-    }
     if (outcome.error === 'room.conflict' && outcome.room) {
       const view = await personalView(outcome.room, actorUserId, requestKey);
       return failure(outcome.error, view ?? undefined);
@@ -523,19 +532,8 @@ async function commit(
   const loopKey = outcome.key ?? requestKey;
   if (outcome.deleteRoom) {
     await store().broadcast(outcome.room.id, outcome.room.version);
-    await store().deleteRoom(outcome.room.id);
     const view = (await personalView(outcome.room, actorUserId, loopKey)) ?? outcome.view;
     return json(successBody(outcome, view));
-  }
-
-  const saved = await persist(before, outcome.room, expectedVersion);
-  if (saved === 'conflict') {
-    const latest = await store().loadById(outcome.room.id);
-    if (!latest) {
-      return failure('room.closed');
-    }
-    const view = await personalView(latest, actorUserId, loopKey);
-    return failure('room.conflict', view ?? undefined);
   }
 
   const view = (await personalView(outcome.room, actorUserId, loopKey)) ?? outcome.view;
@@ -547,6 +545,49 @@ async function commit(
   return json(successBody(outcome, view));
 }
 
+async function conflictFromWinner(roomId: string, actorUserId: string, key: string): Promise<Response> {
+  const latest = await store().loadById(roomId);
+  if (!latest) {
+    return failure('room.closed');
+  }
+  const view = await personalView(latest, actorUserId, key);
+  return failure('room.conflict', view ?? undefined);
+}
+
+async function mergeRoom(
+  roomId: string,
+  actorUserId: string,
+  requestKey: string | null,
+  now: number,
+  run: (fresh: RoomRecord) => Promise<RoomOutcome>,
+): Promise<Response> {
+  const judged = await store().withLock(roomId, async (ctx) => {
+    if (ctx.fresh.status === 'closed') {
+      const closed: RoomOutcome = { ok: false, error: 'room.closed', room: null };
+      return { fresh: ctx.fresh, outcome: closed };
+    }
+    if (expired(ctx.fresh, now)) {
+      await ctx.remove();
+      const closed: RoomOutcome = { ok: false, error: 'room.closed', room: null };
+      return { fresh: ctx.fresh, outcome: closed };
+    }
+    const outcome = await run(ctx.fresh);
+    const written = await persistInLock(ctx, ctx.fresh, outcome);
+    if (written === 'conflict') {
+      lockLost();
+    }
+    if (written === 'blocked') {
+      const closed: RoomOutcome = { ok: false, error: 'room.closed', room: null };
+      return { fresh: ctx.fresh, outcome: closed };
+    }
+    return { fresh: ctx.fresh, outcome };
+  });
+  if (!judged.found) {
+    return failure('room.denied');
+  }
+  return finish(judged.value.outcome, judged.value.fresh, actorUserId, requestKey);
+}
+
 async function handleCreate(
   actorUserId: string,
   operation: Extract<Operation, { op: 'create' }>,
@@ -556,7 +597,6 @@ async function handleCreate(
   for (let attempt = 0; attempt < CREATE_ATTEMPTS; attempt += 1) {
     const live = await store().listLive();
     const drawn = takeCode(live, now, rollDigit);
-    await store().closeRooms(drawn.closeIds);
     const created = await createRoom({
       id: crypto.randomUUID(),
       code: drawn.code,
@@ -570,7 +610,7 @@ async function handleCreate(
       return failure(created.error);
     }
     try {
-      await store().insertRoom(created.room);
+      await store().createAndClose(drawn.closeIds, created.room);
     } catch (error) {
       if (error instanceof Error && error.name === 'UniqueViolation') {
         continue;
@@ -591,13 +631,14 @@ async function handleJoin(
   if (!room) {
     return failure('room.denied');
   }
-  const outcome = await joinRoom(room, {
-    actorUserId,
-    name: operation.name,
-    password: operation.password,
-    now,
-  });
-  return commit(outcome, room.version, actorUserId, null, room);
+  return mergeRoom(room.id, actorUserId, null, now, (fresh) =>
+    joinRoom(fresh, {
+      actorUserId,
+      name: operation.name,
+      password: operation.password,
+      now,
+    }),
+  );
 }
 
 async function handleAction(
@@ -605,54 +646,77 @@ async function handleAction(
   operation: Extract<Operation, { op: 'action' }>,
   now: number,
 ): Promise<Response> {
-  const loaded = await loadRoom(operation.roomId, now);
-  if (loaded === 'missing') {
+  const judged = await store().withLock(operation.roomId, async (ctx) => {
+    if (ctx.fresh.status === 'closed') {
+      return { kind: 'expired' as const };
+    }
+    if (expired(ctx.fresh, now)) {
+      await ctx.remove();
+      return { kind: 'expired' as const };
+    }
+    const settled = await settleRoom(ctx.fresh, operation.key, now);
+    if (!settled.ok) {
+      const failed = await persistInLock(ctx, ctx.fresh, settled);
+      if (failed === 'conflict') {
+        return { kind: 'lost' as const };
+      }
+      return { kind: 'done' as const, fresh: ctx.fresh, outcome: settled };
+    }
+    const written = await persistInLock(ctx, ctx.fresh, settled);
+    if (written === 'conflict') {
+      return { kind: 'lost' as const };
+    }
+    if (written === 'blocked') {
+      return { kind: 'expired' as const };
+    }
+    if (!member(settled.room, actorUserId)) {
+      return { kind: 'seatGone' as const, fresh: ctx.fresh, outcome: settled };
+    }
+    if (settled.room.version !== ctx.fresh.version) {
+      return { kind: 'stale' as const, fresh: ctx.fresh, outcome: settled };
+    }
+    const applied = await applyRoomAction(settled.room, {
+      actorUserId,
+      key: operation.key,
+      expectedVersion: operation.expectedVersion,
+      action: operation.action,
+      now,
+    });
+    const appliedWrite = await persistInLock(ctx, settled.room, applied);
+    if (appliedWrite === 'conflict') {
+      return { kind: 'lost' as const };
+    }
+    if (appliedWrite === 'blocked') {
+      return { kind: 'expired' as const };
+    }
+    return { kind: 'done' as const, fresh: ctx.fresh, outcome: applied };
+  });
+  if (!judged.found) {
     return failure('room.denied');
   }
-  if (loaded === 'expired') {
+  const step = judged.value;
+  if (step.kind === 'expired') {
     return failure('room.closed');
   }
-
-  const settled = await settleRoom(loaded, operation.key, now);
-  if (!settled.ok) {
-    return commit(settled, loaded.version, actorUserId, operation.key, loaded);
+  if (step.kind === 'lost') {
+    return conflictFromWinner(operation.roomId, actorUserId, operation.key);
   }
-
-  const seated = member(settled.room, actorUserId);
-  if (!seated) {
-    const saved = await persist(loaded, settled.room, loaded.version);
-    if (saved !== 'conflict') {
-      scheduleBots(settled.room, operation.key, settled.botPending);
-      if (!settled.botPending) {
-        await broadcastIfChanged(loaded, settled.room);
-      }
+  if (step.kind === 'seatGone') {
+    scheduleBots(step.outcome.room, operation.key, step.outcome.botPending);
+    if (!step.outcome.botPending) {
+      await broadcastIfChanged(step.fresh, step.outcome.room);
     }
     return failure('room.seatGone');
   }
-
-  if (settled.room.version !== loaded.version) {
-    const saved = await persist(loaded, settled.room, loaded.version);
-    if (saved === 'conflict') {
-      const latest = await store().loadById(loaded.id);
-      const view = latest ? await personalView(latest, actorUserId, operation.key) : null;
-      return failure('room.conflict', view ?? undefined);
+  if (step.kind === 'stale') {
+    scheduleBots(step.outcome.room, operation.key, step.outcome.botPending);
+    if (!step.outcome.botPending) {
+      await broadcastIfChanged(step.fresh, step.outcome.room);
     }
-    scheduleBots(settled.room, operation.key, settled.botPending);
-    if (!settled.botPending) {
-      await broadcastIfChanged(loaded, settled.room);
-    }
-    const view = await personalView(settled.room, actorUserId, operation.key);
+    const view = await personalView(step.outcome.room, actorUserId, operation.key);
     return failure('room.conflict', view ?? undefined);
   }
-
-  const applied = await applyRoomAction(settled.room, {
-    actorUserId,
-    key: operation.key,
-    expectedVersion: operation.expectedVersion,
-    action: operation.action,
-    now,
-  });
-  return commit(applied, settled.room.version, actorUserId, operation.key, settled.room);
+  return finish(step.outcome, step.fresh, actorUserId, operation.key);
 }
 
 async function handleView(
@@ -673,47 +737,86 @@ async function handleView(
   if (loaded.status === 'lobby') {
     return json({ ok: true, view: toPrivateView(loaded, null, actorUserId), botPending: false });
   }
-  if (!operation.key) {
+  const key = operation.key;
+  if (!key) {
     return failure('room.badKey');
   }
   if (loaded.status !== 'playing') {
-    const view = await personalView(loaded, actorUserId, operation.key);
+    const view = await personalView(loaded, actorUserId, key);
     if (!view) {
       return failure('room.badKey');
     }
     return json({ ok: true, view, botPending: false });
   }
 
-  const settled = await settleRoom(loaded, operation.key, now);
-  if (!settled.ok) {
-    return commit(settled, loaded.version, actorUserId, operation.key, loaded);
-  }
-  if (!member(settled.room, actorUserId)) {
-    const saved = await persist(loaded, settled.room, loaded.version);
-    if (saved !== 'conflict') {
-      scheduleBots(settled.room, operation.key, settled.botPending);
-      if (!settled.botPending) {
-        await broadcastIfChanged(loaded, settled.room);
+  const judged = await store().withLock(operation.roomId, async (ctx) => {
+    if (ctx.fresh.status === 'closed' || expired(ctx.fresh, now)) {
+      if (expired(ctx.fresh, now)) {
+        await ctx.remove();
       }
+      return { kind: 'closed' as const };
+    }
+    if (!member(ctx.fresh, actorUserId)) {
+      return { kind: 'absent' as const, status: ctx.fresh.status };
+    }
+    if (ctx.fresh.status !== 'playing') {
+      return { kind: 'static' as const, room: ctx.fresh };
+    }
+    const settled = await settleRoom(ctx.fresh, key, now);
+    if (!settled.ok) {
+      const failed = await persistInLock(ctx, ctx.fresh, settled);
+      if (failed === 'conflict') {
+        return { kind: 'lost' as const };
+      }
+      return { kind: 'done' as const, fresh: ctx.fresh, outcome: settled };
+    }
+    const written = await persistInLock(ctx, ctx.fresh, settled);
+    if (written === 'conflict') {
+      return { kind: 'lost' as const };
+    }
+    if (written === 'blocked') {
+      return { kind: 'closed' as const };
+    }
+    if (!member(settled.room, actorUserId)) {
+      return { kind: 'seatGone' as const, fresh: ctx.fresh, outcome: settled };
+    }
+    return { kind: 'ready' as const, fresh: ctx.fresh, outcome: settled };
+  });
+  if (!judged.found || judged.value.kind === 'closed') {
+    return failure('room.closed');
+  }
+  if (judged.value.kind === 'absent') {
+    return failure(judged.value.status === 'playing' ? 'room.seatGone' : 'room.denied');
+  }
+  if (judged.value.kind === 'lost') {
+    return conflictFromWinner(operation.roomId, actorUserId, key);
+  }
+  if (judged.value.kind === 'static') {
+    const view = await personalView(judged.value.room, actorUserId, key);
+    if (!view) {
+      return failure('room.badKey');
+    }
+    return json({ ok: true, view, botPending: false });
+  }
+  if (judged.value.kind === 'seatGone') {
+    scheduleBots(judged.value.outcome.room, key, judged.value.outcome.botPending);
+    if (!judged.value.outcome.botPending) {
+      await broadcastIfChanged(judged.value.fresh, judged.value.outcome.room);
     }
     return failure('room.seatGone');
   }
-
-  const saved = await persist(loaded, settled.room, loaded.version);
-  if (saved === 'conflict') {
-    const latest = await store().loadById(loaded.id);
-    const view = latest ? await personalView(latest, actorUserId, operation.key) : null;
-    return failure('room.conflict', view ?? undefined);
+  if (!judged.value.outcome.ok) {
+    return finish(judged.value.outcome, judged.value.fresh, actorUserId, key);
   }
-  const view = await personalView(settled.room, actorUserId, operation.key);
+  const view = await personalView(judged.value.outcome.room, actorUserId, key);
   if (!view) {
     return failure('room.badKey');
   }
-  const body: OkBody = { ok: true, view, botPending: settled.botPending };
-  if (settled.botPending) {
-    scheduleBots(settled.room, operation.key, true);
+  const body: OkBody = { ok: true, view, botPending: judged.value.outcome.botPending };
+  if (judged.value.outcome.botPending) {
+    scheduleBots(judged.value.outcome.room, key, true);
   } else {
-    await broadcastIfChanged(loaded, settled.room);
+    await broadcastIfChanged(judged.value.fresh, judged.value.outcome.room);
   }
   return json(body);
 }
@@ -741,12 +844,13 @@ async function dispatch(actorUserId: string, operation: Operation, now: number):
       if (loaded === 'expired') {
         return failure('room.closed');
       }
-      const outcome = await callRoom(operation, loaded, actorUserId, now);
       const requestKey =
         operation.op === 'start' || operation.op === 'heartbeat' || operation.op === 'leave'
           ? operation.key
           : null;
-      return commit(outcome, loaded.version, actorUserId, requestKey, loaded);
+      return mergeRoom(operation.roomId, actorUserId, requestKey, now, (fresh) =>
+        callRoom(operation, fresh, actorUserId, now),
+      );
     }
     default: {
       const unreachable: never = operation;

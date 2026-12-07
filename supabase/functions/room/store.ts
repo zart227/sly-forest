@@ -7,7 +7,15 @@ import { RESULT_RETAIN_MS, type RoomRecord, type RoomStatus, type Seat } from '.
 
 type Sql = postgres.Sql;
 
-type SaveResult = 'saved' | 'conflict';
+const LOCK_ATTEMPTS = 5;
+
+export type WriteResult = 'saved' | 'unchanged' | 'blocked' | 'conflict';
+
+export type LockedRoom = {
+  readonly fresh: RoomRecord;
+  write(basis: RoomRecord, next: RoomRecord): Promise<WriteResult>;
+  remove(): Promise<void>;
+};
 
 function denoEnv(name: string): string | undefined {
   const runtime = (globalThis as { Deno?: { env: { get: (key: string) => string | undefined } } }).Deno;
@@ -25,6 +33,14 @@ function errorName(error: unknown): string {
     }
   }
   return 'PostgresError';
+}
+
+function isRetryableLock(error: unknown): boolean {
+  if (error instanceof Error && error.name === 'LockLost') {
+    return true;
+  }
+  const code = postgresCode(error);
+  return code === '40P01' || code === '40001';
 }
 
 function postgresCode(error: unknown): string | null {
@@ -232,6 +248,28 @@ function createRealtimeClient(url: string, key: string): SupabaseClient {
   });
 }
 
+async function insertRoomRow(db: postgres.TransactionSql, room: RoomRecord): Promise<void> {
+  await db`
+    insert into private.rooms (
+      id, code, password_hash, status, host_user_id, special_cards,
+      failed_attempts, locked_until, version, sealed, created_at, finished_at
+    ) values (
+      ${room.id},
+      ${room.code},
+      ${room.passwordHash},
+      ${room.status},
+      ${room.hostUserId},
+      ${room.specialCards},
+      ${room.failedAttempts},
+      ${toNullableDate(room.lockedUntil)},
+      ${room.version},
+      ${room.sealed},
+      ${toDate(room.createdAt)},
+      ${toNullableDate(room.finishedAt)}
+    )
+  `;
+}
+
 async function replaceSeats(db: postgres.TransactionSql, room: RoomRecord): Promise<void> {
   await db`delete from private.seats where room_id = ${room.id}`;
   for (const seat of sortedSeats(room.seats)) {
@@ -310,78 +348,75 @@ export class RoomStore {
     }
   }
 
-  async closeRooms(ids: readonly string[]): Promise<void> {
-    if (ids.length === 0) {
-      return;
-    }
-    try {
-      await this.sql`
-        update private.rooms
-        set status = 'closed'
-        where status = 'lobby' and id in ${this.sql([...ids])}
-      `;
-    } catch (error) {
-      throw this.fail(error);
-    }
-  }
-
-  async insertRoom(room: RoomRecord): Promise<void> {
-    try {
-      await this.sql.begin(async (tx) => {
-        await tx`
-          insert into private.rooms (
-            id, code, password_hash, status, host_user_id, special_cards,
-            failed_attempts, locked_until, version, sealed, created_at, finished_at
-          ) values (
-            ${room.id},
-            ${room.code},
-            ${room.passwordHash},
-            ${room.status},
-            ${room.hostUserId},
-            ${room.specialCards},
-            ${room.failedAttempts},
-            ${toNullableDate(room.lockedUntil)},
-            ${room.version},
-            ${room.sealed},
-            ${toDate(room.createdAt)},
-            ${toNullableDate(room.finishedAt)}
-          )
-        `;
-        await replaceSeats(tx, room);
-      });
-    } catch (error) {
-      throw this.fail(error);
-    }
-  }
-
-  async saveRoom(room: RoomRecord, expectedVersion: number): Promise<SaveResult> {
-    try {
-      return await this.sql.begin(async (tx) => {
-        const updated = await tx`
-          update private.rooms set
-            code = ${room.code},
-            password_hash = ${room.passwordHash},
-            status = ${room.status},
-            host_user_id = ${room.hostUserId},
-            special_cards = ${room.specialCards},
-            failed_attempts = ${room.failedAttempts},
-            locked_until = ${toNullableDate(room.lockedUntil)},
-            version = ${room.version},
-            sealed = ${room.sealed},
-            created_at = ${toDate(room.createdAt)},
-            finished_at = ${toNullableDate(room.finishedAt)}
-          where id = ${room.id} and version = ${expectedVersion}
-          returning id
-        `;
-        if (updated.length === 0) {
-          return 'conflict';
+  async createAndClose(closeIds: readonly string[], room: RoomRecord): Promise<void> {
+    const ids = [...new Set(closeIds)].sort();
+    let last: unknown;
+    for (let attempt = 0; attempt < LOCK_ATTEMPTS; attempt += 1) {
+      try {
+        await this.sql.begin(async (tx) => {
+          if (ids.length > 0) {
+            await tx`
+              select id from private.rooms
+              where status = 'lobby' and id in ${tx(ids)}
+              order by id
+              for update
+            `;
+            await tx`
+              update private.rooms
+              set status = 'closed'
+              where status = 'lobby' and id in ${tx(ids)}
+            `;
+          }
+          await insertRoomRow(tx, room);
+          await replaceSeats(tx, room);
+        });
+        return;
+      } catch (error) {
+        last = error;
+        if (postgresCode(error) === '23505') {
+          const unique = new Error('UniqueViolation');
+          unique.name = 'UniqueViolation';
+          throw unique;
         }
-        await replaceSeats(tx, room);
-        return 'saved';
-      });
-    } catch (error) {
-      throw this.fail(error);
+        if (attempt + 1 < LOCK_ATTEMPTS && isRetryableLock(error)) {
+          continue;
+        }
+        throw error;
+      }
     }
+    throw last instanceof Error ? last : new Error('LockLost');
+  }
+
+  async withLock<T>(
+    roomId: string,
+    run: (locked: LockedRoom) => Promise<T>,
+  ): Promise<{ readonly found: false } | { readonly found: true; readonly value: T }> {
+    let last: unknown;
+    for (let attempt = 0; attempt < LOCK_ATTEMPTS; attempt += 1) {
+      try {
+        const value = await this.sql.begin(async (tx) => {
+          const fresh = await this.lockById(tx, roomId);
+          if (!fresh) {
+            return { found: false as const };
+          }
+          const locked: LockedRoom = {
+            fresh,
+            write: (basis, next) => this.writeLocked(tx, basis, next),
+            remove: () => this.deleteLocked(tx, fresh.id),
+          };
+          const result = await run(locked);
+          return { found: true as const, value: result };
+        });
+        return value;
+      } catch (error) {
+        last = error;
+        if (attempt + 1 < LOCK_ATTEMPTS && isRetryableLock(error)) {
+          continue;
+        }
+        throw this.fail(error);
+      }
+    }
+    throw this.fail(last);
   }
 
   async deleteRoom(id: string): Promise<void> {
@@ -404,6 +439,85 @@ export class RoomStore {
     } catch (error) {
       throw this.fail(error);
     }
+  }
+
+  private async lockById(tx: postgres.TransactionSql, id: string): Promise<RoomRecord | null> {
+    const locked = await tx`select id from private.rooms where id = ${id} for update`;
+    if (locked.length === 0) {
+      return null;
+    }
+    const rows = await tx`
+      select
+        r.id,
+        r.code,
+        r.password_hash,
+        r.status,
+        r.host_user_id,
+        r.special_cards,
+        r.failed_attempts,
+        r.locked_until,
+        r.version,
+        r.sealed,
+        r.created_at,
+        r.finished_at,
+        coalesce((
+          select json_agg(
+            json_build_object(
+              'slot', s.slot,
+              'user_id', s.user_id,
+              'name', s.name,
+              'is_bot', s.is_bot,
+              'bot_level', s.bot_level,
+              'presence', s.presence,
+              'replaced', s.replaced,
+              'last_seen_at', s.last_seen_at,
+              'reconnect_until', s.reconnect_until
+            )
+            order by s.slot
+          )
+          from private.seats s
+          where s.room_id = r.id
+        ), '[]'::json) as seats
+      from private.rooms r
+      where r.id = ${id}
+    `;
+    const row = rows[0];
+    return row === undefined ? null : mapRoom(row);
+  }
+
+  private async writeLocked(
+    tx: postgres.TransactionSql,
+    basis: RoomRecord,
+    next: RoomRecord,
+  ): Promise<WriteResult> {
+    if (basis.status === 'closed' && next.status !== 'closed') {
+      return 'blocked';
+    }
+    const updated = await tx`
+      update private.rooms set
+        code = ${next.code},
+        password_hash = ${next.passwordHash},
+        status = ${next.status},
+        host_user_id = ${next.hostUserId},
+        special_cards = ${next.specialCards},
+        failed_attempts = ${next.failedAttempts},
+        locked_until = ${toNullableDate(next.lockedUntil)},
+        version = ${next.version},
+        sealed = ${next.sealed},
+        created_at = ${toDate(next.createdAt)},
+        finished_at = ${toNullableDate(next.finishedAt)}
+      where id = ${basis.id} and version = ${basis.version}
+      returning id
+    `;
+    if (updated.length === 0) {
+      return 'conflict';
+    }
+    await replaceSeats(tx, next);
+    return 'saved';
+  }
+
+  private async deleteLocked(tx: postgres.TransactionSql, id: string): Promise<void> {
+    await tx`delete from private.rooms where id = ${id}`;
   }
 
   async broadcast(roomId: string, version: number): Promise<void> {
