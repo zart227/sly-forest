@@ -48,6 +48,7 @@ function isPrivateView(value: unknown): value is PrivateView {
     ROOM_STATUSES.includes(value.status as RoomStatus) &&
     typeof value.version === 'number' &&
     typeof value.youAreHost === 'boolean' &&
+    typeof value.lastPlayCount === 'number' &&
     Array.isArray(value.yourHand) &&
     Array.isArray(value.seats)
   );

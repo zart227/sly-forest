@@ -212,11 +212,17 @@ function readAction(value: unknown): ClientAction | null {
     return { type: 'accept' };
   }
   if (value.type === 'challenge') {
+    const revealIndex =
+      typeof value.revealIndex === 'number' && Number.isInteger(value.revealIndex)
+        ? value.revealIndex
+        : undefined;
     if (value.revealCardIds === undefined) {
-      return { type: 'challenge' };
+      return revealIndex === undefined ? { type: 'challenge' } : { type: 'challenge', revealIndex };
     }
     if (isStringArray(value.revealCardIds)) {
-      return { type: 'challenge', revealCardIds: value.revealCardIds };
+      return revealIndex === undefined
+        ? { type: 'challenge', revealCardIds: value.revealCardIds }
+        : { type: 'challenge', revealCardIds: value.revealCardIds, revealIndex };
     }
   }
   return null;

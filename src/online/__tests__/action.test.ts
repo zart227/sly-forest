@@ -1,6 +1,7 @@
-import { openState } from '../crypto';
+import { applyAction, createGame } from '@/engine';
+import { openState, sealState } from '../crypto';
 import { applyRoomAction, createRoom, joinRoom, startMatch } from '../room';
-import type { RoomRecord } from '../types';
+import type { RoomRecord, Seat } from '../types';
 
 const now = 1_700_000_000_000;
 const fast = { iterations: 1_000 };
@@ -105,6 +106,132 @@ describe('applyRoomAction', () => {
     expect(played.ok).toBe(true);
     if (played.ok) {
       expect(played.room.version).toBeGreaterThan(room.version);
+    }
+  });
+
+  it('maps a challenge index to one card in the last play and leaves the seal on a bad index', async () => {
+    const { room, key } = await startedRoom();
+    if (!room.sealed) {
+      throw new Error('sealed');
+    }
+    const state = await openState(room.sealed, key, room.id, room.version);
+    const hand = state?.players.find((player) => player.id === 's0')?.hand ?? [];
+    const first = hand[0];
+    const second = hand[1];
+    if (!first || !second) {
+      throw new Error('hand');
+    }
+
+    const played = await applyRoomAction(room, {
+      actorUserId: 'host',
+      key,
+      expectedVersion: room.version,
+      action: { type: 'play', cardIds: [first.id, second.id], claim: 'fox' },
+      now,
+    });
+    expect(played.ok).toBe(true);
+    if (!played.ok) {
+      return;
+    }
+
+    const challenged = await applyRoomAction(played.room, {
+      actorUserId: 'guest',
+      key,
+      expectedVersion: played.room.version,
+      action: { type: 'challenge', revealIndex: 1 },
+      now,
+    });
+    expect(challenged.ok).toBe(true);
+    if (challenged.ok) {
+      expect(challenged.view.revealed.map((card) => card.cardId)).toEqual([second.id]);
+    }
+
+    const missed = await applyRoomAction(played.room, {
+      actorUserId: 'guest',
+      key,
+      expectedVersion: played.room.version,
+      action: { type: 'challenge', revealIndex: 9 },
+      now,
+    });
+    expect(missed.ok).toBe(false);
+    if (!missed.ok) {
+      expect(missed.error === 'invalidReveal' || missed.error === 'revealCountMismatch').toBe(true);
+      expect(missed.room?.sealed).toBe(played.room.sealed);
+    }
+  });
+
+  it('still challenges every card in reveal-all mode when no index is sent', async () => {
+    const created = await createRoom({
+      id: 'room-all',
+      code: '000222',
+      actorUserId: 'host',
+      name: 'Ann',
+      password: 'forest',
+      specialCards: false,
+      now,
+      ...fast,
+    });
+    if (!created.ok || !created.key) {
+      throw new Error('create');
+    }
+    const dealt = createGame({
+      seed: 3,
+      players: [
+        { id: 's0', name: 'Ann' },
+        { id: 's1', name: 'Bo' },
+      ],
+      rules: { revealMode: 'all' },
+    });
+    const hostHand = dealt.players[0]?.hand ?? [];
+    const first = hostHand[0];
+    const second = hostHand[1];
+    if (!first || !second) {
+      throw new Error('hand');
+    }
+    const played = applyAction(dealt, {
+      type: 'play',
+      playerId: 's0',
+      cardIds: [first.id, second.id],
+      claim: 'fox',
+    });
+    if (!played.ok) {
+      throw new Error(played.error.code);
+    }
+    const sealed = await sealState(played.state, created.key, created.room.id, 1);
+    const guest: Seat = {
+      slot: 1,
+      userId: 'guest',
+      name: 'Bo',
+      isBot: false,
+      botLevel: null,
+      presence: 'online',
+      replaced: false,
+      lastSeenAt: now,
+      reconnectUntil: null,
+    };
+    const host = created.room.seats[0];
+    if (!host) {
+      throw new Error('host');
+    }
+    const room: RoomRecord = {
+      ...created.room,
+      status: 'playing',
+      version: 1,
+      sealed,
+      seats: [host, guest],
+    };
+    const challenged = await applyRoomAction(room, {
+      actorUserId: 'guest',
+      key: created.key,
+      expectedVersion: room.version,
+      action: { type: 'challenge' },
+      now,
+    });
+    expect(challenged.ok).toBe(true);
+    if (challenged.ok) {
+      expect(challenged.view.revealed.map((card) => card.cardId).sort()).toEqual(
+        [first.id, second.id].sort(),
+      );
     }
   });
 });

@@ -70,16 +70,25 @@ export type PrivateView = {
   readonly currentSlot: number | null;
   readonly claim: Animal | null;
   readonly pileCount: number;
+  readonly lastPlayCount: number;
   readonly winnerSlot: number | null;
   readonly loserSlot: number | null;
-  readonly revealed: readonly { readonly cardId: string; readonly ownerId: string; readonly matched: boolean }[];
+  readonly revealed: readonly {
+    readonly cardId: string;
+    readonly ownerId: string;
+    readonly matched: boolean;
+  }[];
   readonly discards: readonly { readonly playerId: string; readonly animal: Animal }[];
 };
 
 export type ClientAction =
   | { readonly type: 'play'; readonly cardIds: readonly string[]; readonly claim: Animal }
   | { readonly type: 'add'; readonly cardIds: readonly string[] }
-  | { readonly type: 'challenge'; readonly revealCardIds?: readonly string[] }
+  | {
+      readonly type: 'challenge';
+      readonly revealCardIds?: readonly string[];
+      readonly revealIndex?: number;
+    }
   | { readonly type: 'accept' };
 
 export type RoomFailure = {

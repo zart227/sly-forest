@@ -36,6 +36,7 @@ export function toPrivateView(room: RoomRecord, state: GameState | null, actorUs
     currentSlot,
     claim: state?.claim ?? null,
     pileCount: state?.pile.reduce((sum, play) => sum + play.cards.length, 0) ?? 0,
+    lastPlayCount: state?.claim ? (state.pile[state.pile.length - 1]?.cards.length ?? 0) : 0,
     winnerSlot: slotOf(state?.winnerId ?? null),
     loserSlot: slotOf(state?.loserId ?? null),
     revealed:

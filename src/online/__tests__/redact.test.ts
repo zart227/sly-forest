@@ -82,7 +82,9 @@ function playFirstAnimalFromSeatZero(state: GameState): GameState {
   if (!player) {
     throw new Error('missing seat zero');
   }
-  const card = player.hand.find((candidate): candidate is Card & { kind: 'animal' } => candidate.kind === 'animal');
+  const card = player.hand.find(
+    (candidate): candidate is Card & { kind: 'animal' } => candidate.kind === 'animal',
+  );
   if (!card) {
     throw new Error('expected an animal card to play');
   }
@@ -97,6 +99,21 @@ function playFirstAnimalFromSeatZero(state: GameState): GameState {
   }
   if (result.state.pile.length === 0) {
     throw new Error('expected cards on the pile');
+  }
+  return result.state;
+}
+
+function addOneToClaim(state: GameState): GameState {
+  const player = state.players[state.currentPlayerIndex];
+  const card = player?.hand.find(
+    (candidate): candidate is Card & { kind: 'animal' } => candidate.kind === 'animal',
+  );
+  if (!player || !card) {
+    throw new Error('expected a card to add');
+  }
+  const result = applyAction(state, { type: 'add', playerId: player.id, cardIds: [card.id] });
+  if (!result.ok) {
+    throw new Error(result.error.code);
   }
   return result.state;
 }
@@ -127,9 +144,13 @@ describe('toPrivateView', () => {
     expect(view.yourSlot).toBe(0);
     expect(view.youAreHost).toBe(true);
     expect(view.seats.map((seat) => seat.cardCount)).toEqual([own.length, other.length]);
+    expect(view.lastPlayCount).toBe(0);
     expect(JSON.stringify(view)).not.toContain('"seed"');
     expect(JSON.stringify(view)).not.toContain('"rngState"');
-    assertCardIdsAbsentFromView(view, other.map((card) => card.id));
+    assertCardIdsAbsentFromView(
+      view,
+      other.map((card) => card.id),
+    );
     assertCardIdsAbsentFromView(view, pileCardIds(state));
   });
 
@@ -140,22 +161,29 @@ describe('toPrivateView', () => {
     expect(view.currentSlot).toBeNull();
     expect(view.claim).toBeNull();
     expect(view.pileCount).toBe(0);
+    expect(view.lastPlayCount).toBe(0);
   });
 
   it('hides face-down pile card ids from the serialized view', () => {
-    const state = playFirstAnimalFromSeatZero(
-      createGame({
-        seed: 8,
-        players: [
-          { id: 's0', name: 'Ann' },
-          { id: 's1', name: 'Bo', isBot: true, botLevel: 'easy' },
-        ],
-      }),
+    const state = addOneToClaim(
+      playFirstAnimalFromSeatZero(
+        createGame({
+          seed: 8,
+          players: [
+            { id: 's0', name: 'Ann' },
+            { id: 's1', name: 'Bo', isBot: true, botLevel: 'easy' },
+          ],
+        }),
+      ),
     );
     const pileIds = pileCardIds(state);
     expect(pileIds.length).toBeGreaterThan(0);
     const view = toPrivateView(roomFor(state), state, 'ann');
+    const lastPlay = state.pile[state.pile.length - 1];
     expect(view.pileCount).toBe(pileIds.length);
+    expect(view.lastPlayCount).toBe(lastPlay?.cards.length ?? 0);
+    expect(view.lastPlayCount).toBeGreaterThan(0);
+    expect(view.pileCount).toBeGreaterThan(view.lastPlayCount);
     assertCardIdsAbsentFromView(view, pileIds);
   });
 
@@ -169,6 +197,9 @@ describe('toPrivateView', () => {
     });
     const other = state.players[1]?.hand ?? [];
     const view = toPrivateView(roomFor(state), state, 'ann');
-    assertCardIdsAbsentFromView(view, other.map((card) => card.id));
+    assertCardIdsAbsentFromView(
+      view,
+      other.map((card) => card.id),
+    );
   });
 });

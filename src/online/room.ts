@@ -18,7 +18,15 @@ import {
 } from './constants';
 import { deriveKey, hashPassword, openState, sealState, verifyPassword } from './crypto';
 import { seatPlayerId, toPrivateView } from './redact';
-import type { ClientAction, OnlineErrorCode, RoomFailure, RoomOutcome, RoomRecord, RoomSuccess, Seat } from './types';
+import type {
+  ClientAction,
+  OnlineErrorCode,
+  RoomFailure,
+  RoomOutcome,
+  RoomRecord,
+  RoomSuccess,
+  Seat,
+} from './types';
 
 export type CreateRoomInput = {
   readonly id: string;
@@ -592,6 +600,21 @@ export async function runBotStep(
   return success(next, null, viewActor(next), applied.state, { botPending });
 }
 
+function challengeFromIndex(state: GameState, action: ClientAction): ClientAction {
+  if (action.type !== 'challenge' || action.revealCardIds !== undefined) {
+    return action;
+  }
+  const index = action.revealIndex;
+  if (index === undefined || !Number.isInteger(index) || index < 0) {
+    return action;
+  }
+  const card = state.pile[state.pile.length - 1]?.cards[index];
+  if (!card) {
+    return action;
+  }
+  return { type: 'challenge', revealIndex: index, revealCardIds: [card.id] };
+}
+
 function toGameAction(playerId: string, action: ClientAction): GameAction {
   switch (action.type) {
     case 'play':
@@ -628,7 +651,10 @@ export async function applyRoomAction(room: RoomRecord, input: ApplyRoomActionIn
     return fail('room.seatGone', room);
   }
 
-  const applied = applyAction(state, toGameAction(seatPlayerId(actor.slot), input.action));
+  const applied = applyAction(
+    state,
+    toGameAction(seatPlayerId(actor.slot), challengeFromIndex(state, input.action)),
+  );
   if (!applied.ok) {
     return fail(applied.error.code, room);
   }

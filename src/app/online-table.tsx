@@ -55,6 +55,7 @@ export default function OnlineTableScreen() {
   const [view, setView] = useState<PrivateView | null>(() => peekView());
   const [selected, setSelected] = useState<string[]>([]);
   const [claim, setClaim] = useState<Animal>('fox');
+  const [revealPick, setRevealPick] = useState<{ version: number; index: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -119,6 +120,7 @@ export default function OnlineTableScreen() {
       if (result.ok) {
         adopt(result.view);
         setSelected([]);
+        setRevealPick(null);
         setError(null);
         return;
       }
@@ -203,7 +205,13 @@ export default function OnlineTableScreen() {
   const countOk =
     chosen.length >= DEFAULT_RULES.minCardsPerMove && chosen.length <= DEFAULT_RULES.maxCardsPerMove;
   const mustResolve = view.claim !== null && view.seats.some((seat) => seat.cardCount === 0);
+  const revealIndex =
+    revealPick && revealPick.version === view.version && revealPick.index < view.lastPlayCount
+      ? revealPick.index
+      : null;
   const waitingName = current ? labelFor(current) : '';
+  const revealCardWidth = Math.min(size.width, 56);
+  const revealCardHeight = Math.round((revealCardWidth * 3) / 2);
 
   return (
     <View style={styles.screen}>
@@ -272,6 +280,27 @@ export default function OnlineTableScreen() {
         <Text style={styles.count}>
           {t('table.count', { min: DEFAULT_RULES.minCardsPerMove, max: DEFAULT_RULES.maxCardsPerMove })}
         </Text>
+        {view.claim !== null && view.lastPlayCount > 0 ? (
+          <ScrollView
+            horizontal
+            nestedScrollEnabled
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.claims}
+          >
+            {Array.from({ length: view.lastPlayCount }, (_, index) => (
+              <Card
+                key={`last-play-${view.version}-${index}`}
+                faceDown
+                selected={revealIndex === index}
+                width={revealCardWidth}
+                height={revealCardHeight}
+                disabled={!canAct}
+                accessibilityLabel={t('a11y.revealChoice', { index: index + 1 })}
+                onPress={() => setRevealPick({ version: view.version, index })}
+              />
+            ))}
+          </ScrollView>
+        ) : null}
         {view.revealed.length > 0 ? (
           <ScrollView
             horizontal
@@ -304,8 +333,12 @@ export default function OnlineTableScreen() {
               <PrimaryButton
                 label={t('table.challenge')}
                 tone="danger"
-                disabled={!canAct}
-                onPress={() => void send({ type: 'challenge' })}
+                disabled={!canAct || revealIndex === null}
+                onPress={() => {
+                  if (revealIndex !== null) {
+                    void send({ type: 'challenge', revealIndex });
+                  }
+                }}
               />
             </>
           ) : view.claim === null ? (
@@ -328,8 +361,12 @@ export default function OnlineTableScreen() {
               <PrimaryButton
                 label={t('table.challenge')}
                 tone="danger"
-                disabled={!canAct}
-                onPress={() => void send({ type: 'challenge' })}
+                disabled={!canAct || revealIndex === null}
+                onPress={() => {
+                  if (revealIndex !== null) {
+                    void send({ type: 'challenge', revealIndex });
+                  }
+                }}
               />
             </>
           )}
