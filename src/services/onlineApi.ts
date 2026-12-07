@@ -171,15 +171,53 @@ export function isFatalRoomError(error: string): boolean {
   return FATAL_ROOM_ERRORS.has(error);
 }
 
-/** Empty bot names are translated on the phone. A replaced human keeps their name, plus a bot mark. */
+/** Original bots are translated on the phone. A replaced human keeps their name, plus a bot mark. */
 export function seatTitle(seat: PublicSeat, botName: string): string {
-  if (seat.isBot && !seat.replaced && seat.name.trim().length === 0) {
-    return botName;
-  }
   if (seat.replaced) {
     return `${seat.name} ●`;
   }
+  if (seat.isBot) {
+    return botName;
+  }
   return seat.name;
+}
+
+function readIdList(key: string): Set<string> {
+  const raw = readValue(key);
+  if (!raw) {
+    return new Set();
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return new Set();
+    }
+    return new Set(parsed.filter((item): item is string => typeof item === 'string'));
+  } catch {
+    return new Set();
+  }
+}
+
+export function replacedSeenId(roomId: string, slot: number): string {
+  return `${roomId}:${slot}`;
+}
+
+export function readReplacedSeen(): ReadonlySet<string> {
+  return readIdList(storageKeys.replacedSeen);
+}
+
+export function rememberReplaced(roomId: string, slot: number): void {
+  const seen = readIdList(storageKeys.replacedSeen);
+  seen.add(replacedSeenId(roomId, slot));
+  writeValue(storageKeys.replacedSeen, JSON.stringify([...seen]));
+}
+
+export function unseenReplacedSeats(
+  roomId: string,
+  seats: readonly PublicSeat[],
+  seen: ReadonlySet<string>,
+): readonly PublicSeat[] {
+  return seats.filter((seat) => seat.replaced && !seen.has(replacedSeenId(roomId, seat.slot)));
 }
 
 export function adoptView(current: PrivateView | null, next: PrivateView): PrivateView {

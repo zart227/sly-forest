@@ -44,6 +44,8 @@ export function toPrivateView(room: RoomRecord, state: GameState | null, actorUs
         cardId: card.id,
         ownerId: card.ownerId,
         matched: state.lastChallenge?.matched ?? false,
+        animal: card.animal,
+        special: card.special,
       })) ?? [],
     discards: state?.discards.map((entry) => ({ playerId: entry.playerId, animal: entry.animal })) ?? [],
   };

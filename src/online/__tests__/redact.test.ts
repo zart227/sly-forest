@@ -202,4 +202,54 @@ describe('toPrivateView', () => {
       other.map((card) => card.id),
     );
   });
+
+  it('draws the opened card and keeps the other pile card id hidden', () => {
+    const dealt = createGame({
+      seed: 8,
+      players: [
+        { id: 's0', name: 'Ann' },
+        { id: 's1', name: 'Bo', isBot: true, botLevel: 'easy' },
+      ],
+    });
+    const hand =
+      dealt.players[0]?.hand.filter((card): card is Card & { kind: 'animal' } => card.kind === 'animal') ??
+      [];
+    const opened = hand[0];
+    const hidden = hand[1];
+    if (!opened || !hidden) {
+      throw new Error('hand');
+    }
+    const played = applyAction(dealt, {
+      type: 'play',
+      playerId: 's0',
+      cardIds: [opened.id, hidden.id],
+      claim: opened.animal,
+    });
+    if (!played.ok) {
+      throw new Error(played.error.code);
+    }
+    const challenger = played.state.players[played.state.currentPlayerIndex];
+    if (!challenger) {
+      throw new Error('turn');
+    }
+    const challenged = applyAction(played.state, {
+      type: 'challenge',
+      playerId: challenger.id,
+      revealCardIds: [opened.id],
+    });
+    if (!challenged.ok) {
+      throw new Error(challenged.error.code);
+    }
+    const view = toPrivateView(roomFor(challenged.state), challenged.state, 'ann');
+    expect(view.revealed).toEqual([
+      {
+        cardId: opened.id,
+        ownerId: 's0',
+        matched: opened.animal === played.state.claim,
+        animal: opened.animal,
+        special: null,
+      },
+    ]);
+    assertCardIdsAbsentFromView(view, [hidden.id]);
+  });
 });

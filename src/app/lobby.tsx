@@ -91,7 +91,7 @@ export default function LobbyScreen() {
   }, [starting, view?.status]);
 
   function seatName(seat: PublicSeat): string {
-    const title = seatTitle(seat, t('online.botName', { n: seat.slot + 1 }));
+    const title = seatTitle(seat, t('online.botName', { n: seat.slot }));
     return seat.presence === 'reconnecting' ? `${title} · ${t('online.reconnecting')}` : title;
   }
 

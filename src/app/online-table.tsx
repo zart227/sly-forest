@@ -12,7 +12,7 @@ import { Pile } from '@/components/Pile';
 import { PlayerSeat } from '@/components/PlayerSeat';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { acceptControlDisabled, addControlDisabled } from '@/features/table/tableControls';
-import { ANIMALS, DEFAULT_RULES, type Animal, type PilePlay } from '@/engine';
+import { ANIMALS, DEFAULT_RULES, type Animal, type Card as EngineCard, type PilePlay } from '@/engine';
 import type { ClientAction, PrivateView, PublicSeat } from '@/online/types';
 import {
   adoptView,
@@ -20,14 +20,28 @@ import {
   clearRoomSession,
   isFatalRoomError,
   peekView,
+  readReplacedSeen,
+  rememberReplaced,
   seatTitle,
+  unseenReplacedSeats,
   useRoomConnection,
 } from '@/services/onlineApi';
 import { readValue, storageKeys } from '@/services/storage';
+import { recordOnlineFinish } from '@/store/statsStore';
 import { cardSize, colors, hitSize } from '@/theme';
 
 function errorText(code: string, translate: (key: string) => string): string {
   return code.startsWith('room.') ? translate(`online.${code}`) : translate(`errors.${code}`);
+}
+
+function openedCard(item: PrivateView['revealed'][number]): EngineCard | null {
+  if (item.animal) {
+    return { id: item.cardId, kind: 'animal', animal: item.animal };
+  }
+  if (item.special) {
+    return { id: item.cardId, kind: 'special', special: item.special };
+  }
+  return null;
 }
 
 function faceDownPile(count: number, claim: Animal | null): PilePlay[] {
@@ -56,6 +70,8 @@ export default function OnlineTableScreen() {
   const [selected, setSelected] = useState<string[]>([]);
   const [claim, setClaim] = useState<Animal>('fox');
   const [revealPick, setRevealPick] = useState<{ version: number; index: number } | null>(null);
+  const [dismissedReveal, setDismissedReveal] = useState<string | null>(null);
+  const [notices, setNotices] = useState<readonly { slot: number; text: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -102,8 +118,40 @@ export default function OnlineTableScreen() {
   }, []);
 
   function labelFor(seat: PublicSeat): string {
-    return seatTitle(seat, t('online.botName', { n: seat.slot + 1 }));
+    return seatTitle(seat, t('online.botName', { n: seat.slot }));
   }
+
+  const replacedKey = view
+    ? `${view.roomId}:${view.seats
+        .filter((seat) => seat.replaced)
+        .map((seat) => seat.slot)
+        .join(',')}`
+    : '';
+  const [trackedReplaced, setTrackedReplaced] = useState('');
+  if (view && replacedKey !== trackedReplaced) {
+    setTrackedReplaced(replacedKey);
+    const fresh = unseenReplacedSeats(view.roomId, view.seats, readReplacedSeen());
+    if (fresh.length > 0) {
+      for (const seat of fresh) {
+        rememberReplaced(view.roomId, seat.slot);
+      }
+      setNotices((current) => [
+        ...current,
+        ...fresh.map((seat) => ({ slot: seat.slot, text: t('online.replaced', { name: seat.name }) })),
+      ]);
+    }
+  }
+
+  useEffect(() => {
+    if (!view || view.status !== 'finished') {
+      return;
+    }
+    const mine = view.seats.find((seat) => seat.slot === view.yourSlot);
+    if (!mine || mine.replaced) {
+      return;
+    }
+    recordOnlineFinish(view.roomId, view.winnerSlot === view.yourSlot);
+  }, [view]);
 
   async function send(action: ClientAction): Promise<void> {
     if (!view || busyRef.current) {
@@ -140,7 +188,7 @@ export default function OnlineTableScreen() {
       router.replace('/mode');
       return;
     }
-    Alert.alert(t('online.leave'), t('online.leaveConfirm'), [
+    Alert.alert(t('online.leave'), t('online.leaveBot'), [
       { text: t('common.back'), style: 'cancel' },
       {
         text: t('online.leave'),
@@ -174,6 +222,31 @@ export default function OnlineTableScreen() {
     );
   }
 
+  const revealIdentity =
+    view.revealed.length > 0 ? `${view.roomId}:${view.revealed.map((card) => card.cardId).join(',')}` : null;
+  if (revealIdentity && dismissedReveal !== revealIdentity) {
+    const matched = view.revealed[0]?.matched === true;
+    return (
+      <View style={styles.cover}>
+        <Text style={styles.coverTitle}>{matched ? t('reveal.honest') : t('reveal.caught')}</Text>
+        <View style={styles.top}>
+          {view.revealed.map((item) => {
+            const card = openedCard(item);
+            return card ? (
+              <Card key={item.cardId} card={card} width={size.width * 1.4} height={size.height * 1.4} />
+            ) : null;
+          })}
+        </View>
+        {notices.map((notice) => (
+          <Text key={notice.slot} style={styles.notice}>
+            {notice.text}
+          </Text>
+        ))}
+        <PrimaryButton label={t('reveal.continue')} onPress={() => setDismissedReveal(revealIdentity)} />
+      </View>
+    );
+  }
+
   if (view.status === 'finished' || view.status === 'abandoned') {
     const winner = view.seats.find((seat) => seat.slot === view.winnerSlot);
     const loser = view.seats.find((seat) => seat.slot === view.loserSlot);
@@ -187,6 +260,11 @@ export default function OnlineTableScreen() {
           <Text style={styles.coverText}>{t('results.winner', { name: labelFor(winner) })}</Text>
         ) : null}
         {loser ? <Text style={styles.coverText}>{t('results.loser', { name: labelFor(loser) })}</Text> : null}
+        {notices.map((notice) => (
+          <Text key={notice.slot} style={styles.notice}>
+            {notice.text}
+          </Text>
+        ))}
         <PrimaryButton label={t('common.back')} onPress={goMode} />
       </View>
     );
@@ -196,9 +274,6 @@ export default function OnlineTableScreen() {
   const current = view.seats.find((seat) => seat.slot === view.currentSlot);
   const handIds = new Set(view.yourHand.map((card) => card.id));
   const chosen = selected.filter((id) => handIds.has(id));
-  const notices = view.seats
-    .filter((seat) => seat.replaced)
-    .map((seat) => ({ slot: seat.slot, text: t('online.replaced', { name: seat.name }) }));
   const yourTurn =
     view.status === 'playing' && view.currentSlot !== null && view.currentSlot === view.yourSlot;
   const canAct = yourTurn && !busy;
@@ -237,7 +312,7 @@ export default function OnlineTableScreen() {
             />
           ))}
         </View>
-        <ClaimBubble animal={view.claim} count={view.pileCount} />
+        <ClaimBubble animal={view.claim} count={view.lastPlayCount} />
         <Pile pile={faceDownPile(view.pileCount, view.claim)} width={size.width} height={size.height} />
         <Text style={styles.hint}>
           {yourTurn ? t('table.yourTurn') : t('online.waiting', { name: waitingName })}
@@ -297,24 +372,6 @@ export default function OnlineTableScreen() {
                 disabled={!canAct}
                 accessibilityLabel={t('a11y.revealChoice', { index: index + 1 })}
                 onPress={() => setRevealPick({ version: view.version, index })}
-              />
-            ))}
-          </ScrollView>
-        ) : null}
-        {view.revealed.length > 0 ? (
-          <ScrollView
-            horizontal
-            nestedScrollEnabled
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.claims}
-          >
-            {view.revealed.map((item) => (
-              <Card
-                key={item.cardId}
-                faceDown
-                width={Math.min(size.width, 56)}
-                height={Math.round((Math.min(size.width, 56) * 3) / 2)}
-                accessibilityLabel={item.matched ? t('reveal.honest') : t('reveal.caught')}
               />
             ))}
           </ScrollView>

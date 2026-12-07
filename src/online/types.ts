@@ -1,4 +1,4 @@
-import type { Animal, BotLevel, Card, GameState, RuleErrorCode } from '@/engine';
+import type { Animal, BotLevel, Card, GameState, RuleErrorCode, SpecialKind } from '@/engine';
 
 export type RoomStatus = 'lobby' | 'playing' | 'finished' | 'abandoned' | 'closed';
 export type Presence = 'online' | 'reconnecting' | 'replaced';
@@ -77,6 +77,8 @@ export type PrivateView = {
     readonly cardId: string;
     readonly ownerId: string;
     readonly matched: boolean;
+    readonly animal: Animal | null;
+    readonly special: SpecialKind | null;
   }[];
   readonly discards: readonly { readonly playerId: string; readonly animal: Animal }[];
 };

@@ -146,6 +146,7 @@
     "start": "Start",
     "leave": "Leave",
     "leaveConfirm": "Leave this room?",
+    "leaveBot": "If you leave, a bot will take your seat",
     "botName": "Bot {{n}}",
     "replaced": "{{name}} left and a bot took the seat",
     "reconnecting": "Reconnecting",
