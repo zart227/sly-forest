@@ -94,137 +94,149 @@ export default function TableScreen() {
   return (
     <View style={styles.screen}>
       <Image source={tableBackground} style={StyleSheet.absoluteFill} contentFit="cover" />
-      <View style={styles.top}>
-        {opponents.map((player, index) => (
-          <PlayerSeat
-            key={player.id}
-            name={player.name}
-            cardCount={player.hand.length}
-            index={index + 1}
-            active={player.id === current.id}
-          />
-        ))}
-      </View>
-      <ClaimBubble animal={state.claim} count={lastCount || pileCount} />
-      <Pile pile={state.pile} width={size.width} height={size.height} />
-      <Text style={styles.hint}>
-        {canAct ? t('table.yourTurn') : t('table.botTurn')}
-        {errorCode ? ` · ${t(`errors.${errorCode}`)}` : ''}
-      </Text>
-      <Hand
-        cards={self.hand}
-        selectedIds={selected}
-        width={size.width}
-        height={size.height}
-        availableWidth={Math.max(width - 24, size.width)}
-        disabled={!canAct}
-        faceDown={false}
-        onToggle={(id) =>
-          setSelected((currentIds) =>
-            currentIds.includes(id) ? currentIds.filter((item) => item !== id) : [...currentIds, id],
-          )
-        }
-      />
-      {state.claim === null ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.claims}>
-          {claimChoices.map((animal) => (
-            <Pressable
-              key={animal}
-              accessibilityRole="button"
-              accessibilityLabel={t(`animals.${animal}`)}
-              onPress={() => setClaim(animal)}
-              style={[styles.claimChip, claim === animal && styles.claimOn]}
-            >
-              <Text style={styles.claimText}>{t(`animals.${animal}`)}</Text>
-            </Pressable>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        <View style={styles.top}>
+          {opponents.map((player, index) => (
+            <PlayerSeat
+              key={player.id}
+              name={player.name}
+              cardCount={player.hand.length}
+              index={index + 1}
+              active={player.id === current.id}
+            />
           ))}
-        </ScrollView>
-      ) : null}
-      <Text style={styles.count}>{t('table.count', { min, max })}</Text>
-      {choosingReveal ? (
-        <View style={styles.revealPick}>
-          <Text style={styles.hint}>{t('table.pickReveal')}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.revealRow}>
-            {lastPlayCards.map((card, index) => (
-              <Card
-                key={card.id}
-                card={card}
-                faceDown
-                selected={revealCardId === card.id}
-                width={revealCardWidth}
-                height={revealCardHeight}
-                accessibilityLabel={t('a11y.revealChoice', { index: index + 1 })}
-                onPress={() => setRevealPick({ key: lastPlayKey, cardId: card.id })}
-              />
+        </View>
+        <ClaimBubble animal={state.claim} count={lastCount || pileCount} />
+        <Pile pile={state.pile} width={size.width} height={size.height} />
+        <Text style={styles.hint}>
+          {canAct ? t('table.yourTurn') : t('table.botTurn')}
+          {errorCode ? ` · ${t(`errors.${errorCode}`)}` : ''}
+        </Text>
+        <Hand
+          cards={self.hand}
+          selectedIds={selected}
+          width={size.width}
+          height={size.height}
+          availableWidth={Math.max(width - 24, size.width)}
+          disabled={!canAct}
+          faceDown={false}
+          onToggle={(id) =>
+            setSelected((currentIds) =>
+              currentIds.includes(id) ? currentIds.filter((item) => item !== id) : [...currentIds, id],
+            )
+          }
+        />
+        {state.claim === null ? (
+          <ScrollView
+            horizontal
+            nestedScrollEnabled
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.claims}
+          >
+            {claimChoices.map((animal) => (
+              <Pressable
+                key={animal}
+                accessibilityRole="button"
+                accessibilityLabel={t(`animals.${animal}`)}
+                onPress={() => setClaim(animal)}
+                style={[styles.claimChip, claim === animal && styles.claimOn]}
+              >
+                <Text style={styles.claimText}>{t(`animals.${animal}`)}</Text>
+              </Pressable>
             ))}
           </ScrollView>
-        </View>
-      ) : null}
-      <View style={styles.actions}>
-        {state.pendingEmptyPlayerId ? (
-          <>
+        ) : null}
+        <Text style={styles.count}>{t('table.count', { min, max })}</Text>
+        {choosingReveal ? (
+          <View style={styles.revealPick}>
+            <Text style={styles.hint}>{t('table.pickReveal')}</Text>
+            <ScrollView
+              horizontal
+              nestedScrollEnabled
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.revealRow}
+            >
+              {lastPlayCards.map((card, index) => (
+                <Card
+                  key={card.id}
+                  card={card}
+                  faceDown
+                  selected={revealCardId === card.id}
+                  width={revealCardWidth}
+                  height={revealCardHeight}
+                  accessibilityLabel={t('a11y.revealChoice', { index: index + 1 })}
+                  onPress={() => setRevealPick({ key: lastPlayKey, cardId: card.id })}
+                />
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+        <View style={styles.actions}>
+          {state.pendingEmptyPlayerId ? (
+            <>
+              <PrimaryButton
+                label={t('table.accept')}
+                disabled={acceptControlDisabled({
+                  canAct,
+                  allowBelieveOnLastCard: state.rules.allowBelieveOnLastCard,
+                })}
+                onPress={() => dispatch({ type: 'accept', playerId: self.id })}
+              />
+              <PrimaryButton
+                label={t('table.challenge')}
+                tone="danger"
+                disabled={!canAct || challengeAction === null}
+                onPress={() => {
+                  if (challengeAction) {
+                    dispatch(challengeAction);
+                  }
+                }}
+              />
+            </>
+          ) : state.claim === null ? (
             <PrimaryButton
-              label={t('table.accept')}
-              disabled={acceptControlDisabled({
-                canAct,
-                allowBelieveOnLastCard: state.rules.allowBelieveOnLastCard,
-              })}
-              onPress={() => dispatch({ type: 'accept', playerId: self.id })}
-            />
-            <PrimaryButton
-              label={t('table.challenge')}
-              tone="danger"
-              disabled={!canAct || challengeAction === null}
+              label={t('table.play')}
+              disabled={!canAct || !countOk}
               onPress={() => {
-                if (challengeAction) {
-                  dispatch(challengeAction);
-                }
-              }}
-            />
-          </>
-        ) : state.claim === null ? (
-          <PrimaryButton
-            label={t('table.play')}
-            disabled={!canAct || !countOk}
-            onPress={() => {
-              dispatch({ type: 'play', playerId: self.id, claim, cardIds: selected });
-              setSelected([]);
-            }}
-          />
-        ) : (
-          <>
-            <PrimaryButton
-              label={t('table.add')}
-              disabled={addControlDisabled({
-                canAct,
-                countOk,
-                allowBelieveOnLastCard: state.rules.allowBelieveOnLastCard,
-              })}
-              onPress={() => {
-                dispatch({ type: 'add', playerId: self.id, cardIds: selected });
+                dispatch({ type: 'play', playerId: self.id, claim, cardIds: selected });
                 setSelected([]);
               }}
             />
-            <PrimaryButton
-              label={t('table.challenge')}
-              tone="danger"
-              disabled={!canAct || challengeAction === null}
-              onPress={() => {
-                if (challengeAction) {
-                  dispatch(challengeAction);
-                }
-              }}
-            />
-          </>
-        )}
-      </View>
-      <PrimaryButton
-        label={t('common.back')}
-        onPress={() => {
-          leave();
-          router.replace('/');
-        }}
-      />
+          ) : (
+            <>
+              <PrimaryButton
+                label={t('table.add')}
+                disabled={addControlDisabled({
+                  canAct,
+                  countOk,
+                  allowBelieveOnLastCard: state.rules.allowBelieveOnLastCard,
+                })}
+                onPress={() => {
+                  dispatch({ type: 'add', playerId: self.id, cardIds: selected });
+                  setSelected([]);
+                }}
+              />
+              <PrimaryButton
+                label={t('table.challenge')}
+                tone="danger"
+                disabled={!canAct || challengeAction === null}
+                onPress={() => {
+                  if (challengeAction) {
+                    dispatch(challengeAction);
+                  }
+                }}
+              />
+            </>
+          )}
+        </View>
+        <PrimaryButton
+          label={t('common.back')}
+          onPress={() => {
+            leave();
+            router.replace('/');
+          }}
+        />
+      </ScrollView>
     </View>
   );
 }
@@ -232,11 +244,18 @@ export default function TableScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+    backgroundColor: colors.felt,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 24,
     paddingHorizontal: 12,
-    backgroundColor: colors.felt,
+    gap: 12,
   },
   top: {
     width: '100%',
