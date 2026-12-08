@@ -1,5 +1,11 @@
 import type { PublicSeat } from '@/online/types';
-import { readReplacedSeen, rememberReplaced, seatTitle, unseenReplacedSeats } from '@/services/onlineApi';
+import {
+  isFatalRoomError,
+  readReplacedSeen,
+  rememberReplaced,
+  seatTitle,
+  unseenReplacedSeats,
+} from '@/services/onlineApi';
 import { readValue, removeValue, storageKeys } from '@/services/storage';
 import { recordOnlineFinish, useStats } from '@/store/statsStore';
 
@@ -36,6 +42,13 @@ describe('online table labels and records', () => {
     expect(unseenReplacedSeats(roomId, seats, readReplacedSeen())).toEqual([]);
     rememberReplaced(roomId, 1);
     expect([...readReplacedSeen()]).toEqual(['room-replaced:1']);
+  });
+
+  it('keeps an abandoned table and still leaves on close, kick, or a gone seat', () => {
+    expect(isFatalRoomError('room.abandoned')).toBe(false);
+    expect(isFatalRoomError('room.closed')).toBe(true);
+    expect(isFatalRoomError('room.kicked')).toBe(true);
+    expect(isFatalRoomError('room.seatGone')).toBe(true);
   });
 
   it('records one finished online game and a win only when asked', () => {

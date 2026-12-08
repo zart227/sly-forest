@@ -202,6 +202,9 @@ function unlockIfExpired(room: RoomRecord, now: number): RoomRecord {
 }
 
 export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<RoomOutcome> {
+  if (input.password !== null && !validPassword(input.password)) {
+    return fail('room.badRequest');
+  }
   const iterations = iterationsOf(input);
   let working = unlockIfExpired(room, input.now);
 
@@ -209,28 +212,43 @@ export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<Room
     return fail('room.locked', working);
   }
 
-  const existing = working.seats.find((seat) => seat.userId === input.actorUserId) ?? null;
-  if (!existing && working.status !== 'lobby') {
-    if (working.status === 'playing') {
-      if (working.seats.some((seat) => seat.replaced)) {
-        return fail('room.seatGone');
-      }
-      return fail('room.notLobby');
-    }
-    return fail('room.closed');
-  }
-
   const name = validName(input.name);
   if (!name) {
     return fail('room.badRequest');
   }
 
-  const passwordOk = input.password !== null && (await verifyPassword(input.password, working.passwordHash));
-  if (!passwordOk) {
+  const password = input.password;
+  if (password === null || !(await verifyPassword(password, working.passwordHash))) {
     const failedAttempts = working.failedAttempts + 1;
     const lockedUntil = failedAttempts >= LOCK_AFTER ? input.now + LOCK_MS : working.lockedUntil;
     working = { ...working, failedAttempts, lockedUntil };
     return fail('room.denied', working);
+  }
+
+  const key = await deriveKey(password, working.id, iterations);
+  if (working.status === 'lobby') {
+    working = settleLobby(working, input.now);
+    if (working.status === 'closed') {
+      return fail('room.closed', working);
+    }
+  } else if (working.status === 'playing') {
+    const settled = await openAndSettle(working, key, input.now);
+    if (!settled.ok) {
+      return settled;
+    }
+    working = settled.room;
+  }
+
+  const existing = working.seats.find((seat) => seat.userId === input.actorUserId) ?? null;
+  if (!existing && working.status !== 'lobby') {
+    const carried = working === room ? null : working;
+    if (working.status === 'playing') {
+      if (working.seats.some((seat) => seat.replaced)) {
+        return fail('room.seatGone', carried);
+      }
+      return fail('room.notLobby', carried);
+    }
+    return fail('room.closed', carried);
   }
 
   if (existing) {
@@ -240,7 +258,6 @@ export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<Room
         : seat,
     );
     working = { ...working, seats, failedAttempts: 0, lockedUntil: null };
-    const key = await deriveKey(input.password!, working.id, iterations);
     return success(working, key, input.actorUserId, null);
   }
 
@@ -261,7 +278,6 @@ export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<Room
     reconnectUntil: null,
   };
   working = { ...working, seats: [...working.seats, guestSeat], failedAttempts: 0, lockedUntil: null };
-  const key = await deriveKey(input.password!, working.id, iterations);
   return success(working, key, input.actorUserId, null);
 }
 
@@ -475,6 +491,26 @@ async function openAndSettle(room: RoomRecord, key: string, at: number): Promise
   return { ok: true, room: nextRoom, state: nextState, botPending: !abandoning && currentIsBot(nextState) };
 }
 
+function settleLobby(room: RoomRecord, at: number): RoomRecord {
+  if (room.status !== 'lobby') {
+    return room;
+  }
+  const host = room.seats.find((seat) => seat.userId === room.hostUserId && !seat.isBot);
+  if (!host) {
+    return { ...room, status: 'closed' };
+  }
+  const marked = markReconnecting(host, at);
+  const seats =
+    marked === host ? room.seats : room.seats.map((seat) => (seat.slot === host.slot ? marked : seat));
+  if (marked.reconnectUntil !== null && at >= marked.reconnectUntil) {
+    return { ...room, seats, status: 'closed' };
+  }
+  if (marked === host) {
+    return room;
+  }
+  return { ...room, seats };
+}
+
 function touchHuman(room: RoomRecord, actorUserId: string, at: number): RoomRecord | null {
   const actor = room.seats.find((seat) => seat.userId === actorUserId && !seat.isBot);
   if (!actor) {
@@ -500,15 +536,23 @@ export async function settleRoom(room: RoomRecord, key: string, now: number): Pr
 
 export async function heartbeat(room: RoomRecord, input: HeartbeatInput): Promise<RoomOutcome> {
   if (room.status === 'lobby') {
-    const touched = touchHuman(room, input.actorUserId, input.now);
+    const settled = settleLobby(room, input.now);
+    if (settled.status === 'closed') {
+      return fail('room.closed', settled);
+    }
+    const touched = touchHuman(settled, input.actorUserId, input.now);
     if (!touched) {
-      return fail('room.seatGone', room);
+      return fail('room.seatGone', settled);
     }
     return success(touched, null, input.actorUserId, null);
   }
+  const wasMember = room.seats.some((seat) => seat.userId === input.actorUserId && !seat.isBot);
   const settled = await openAndSettle(room, input.key, input.now);
   if (!settled.ok) {
     return settled;
+  }
+  if (settled.room.status === 'abandoned' && (wasMember || room.status === 'abandoned')) {
+    return success(settled.room, null, input.actorUserId, settled.state, { botPending: false });
   }
   const touched = touchHuman(settled.room, input.actorUserId, input.now);
   if (!touched) {
@@ -566,7 +610,7 @@ export async function leaveRoom(room: RoomRecord, input: LeaveInput): Promise<Ro
 export async function runBotStep(
   room: RoomRecord,
   key: string,
-  _now: number,
+  now: number,
   decideFn: DecideFn = decide,
 ): Promise<RoomOutcome> {
   if (!room.sealed) {
@@ -590,11 +634,14 @@ export async function runBotStep(
   }
 
   const version = room.version + 1;
+  const finished = applied.state.phase === 'finished';
   const nextPlayer = applied.state.players[applied.state.currentPlayerIndex];
   const next: RoomRecord = {
     ...room,
     version,
     sealed: await sealState(applied.state, key, room.id, version),
+    status: finished ? 'finished' : room.status,
+    finishedAt: finished ? now : room.finishedAt,
   };
   const botPending = applied.state.phase === 'playing' && nextPlayer?.isBot === true;
   return success(next, null, viewActor(next), applied.state, { botPending });

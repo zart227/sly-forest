@@ -5,9 +5,16 @@ const now = 1_000_000;
 const fast = { iterations: 1_000 };
 
 async function hostRoom(): Promise<RoomRecord> {
-  const created = await createRoom(
-    { id: 'room-1', code: '000111', actorUserId: 'host', name: 'Ann', password: 'forest', specialCards: false, now, ...fast },
-  );
+  const created = await createRoom({
+    id: 'room-1',
+    code: '000111',
+    actorUserId: 'host',
+    name: 'Ann',
+    password: 'forest',
+    specialCards: false,
+    now,
+    ...fast,
+  });
   if (!created.ok) {
     throw new Error(created.error);
   }
@@ -16,8 +23,24 @@ async function hostRoom(): Promise<RoomRecord> {
 
 describe('lobby', () => {
   it('rejects a short password and a blank name', async () => {
-    const badPassword = await createRoom({ id: 'r', code: '000001', actorUserId: 'h', name: 'Ann', password: 'no', specialCards: false, now });
-    const badName = await createRoom({ id: 'r', code: '000001', actorUserId: 'h', name: '  ', password: 'forest', specialCards: false, now });
+    const badPassword = await createRoom({
+      id: 'r',
+      code: '000001',
+      actorUserId: 'h',
+      name: 'Ann',
+      password: 'no',
+      specialCards: false,
+      now,
+    });
+    const badName = await createRoom({
+      id: 'r',
+      code: '000001',
+      actorUserId: 'h',
+      name: '  ',
+      password: 'forest',
+      specialCards: false,
+      now,
+    });
     expect(badPassword.ok).toBe(false);
     expect(badName.ok).toBe(false);
     if (!badPassword.ok && !badName.ok) {
@@ -26,21 +49,59 @@ describe('lobby', () => {
     }
   });
 
+  it('rejects a join password outside 4 to 32 characters before counting a failure', async () => {
+    const room = await hostRoom();
+    const short = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'abc', now, ...fast });
+    const long = await joinRoom(room, {
+      actorUserId: 'guest',
+      name: 'Bo',
+      password: 'a'.repeat(33),
+      now,
+      ...fast,
+    });
+    expect(short.ok).toBe(false);
+    expect(long.ok).toBe(false);
+    if (!short.ok && !long.ok) {
+      expect(short.error).toBe('room.badRequest');
+      expect(long.error).toBe('room.badRequest');
+      expect(short.room?.failedAttempts ?? room.failedAttempts).toBe(0);
+      expect(long.room?.failedAttempts ?? room.failedAttempts).toBe(0);
+    }
+  });
+
   it('locks the code after five failures and accepts the password after the minute', async () => {
     let room = await hostRoom();
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      const failed = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'nope', now: now + attempt, ...fast });
+      const failed = await joinRoom(room, {
+        actorUserId: 'guest',
+        name: 'Bo',
+        password: 'nope',
+        now: now + attempt,
+        ...fast,
+      });
       expect(failed.ok).toBe(false);
       if (!failed.ok && failed.room) {
         room = failed.room;
       }
     }
-    const locked = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'forest', now: now + 5, ...fast });
+    const locked = await joinRoom(room, {
+      actorUserId: 'guest',
+      name: 'Bo',
+      password: 'forest',
+      now: now + 5,
+      ...fast,
+    });
     expect(locked.ok).toBe(false);
     if (!locked.ok) {
       expect(locked.error).toBe('room.locked');
     }
-    const again = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'forest', now: now + 5 + 60_000, ...fast });
+    const again = await joinRoom(room, {
+      actorUserId: 'guest',
+      name: 'Bo',
+      password: 'forest',
+      now: now + 5 + 60_000,
+      ...fast,
+    });
     expect(again.ok).toBe(true);
   });
 
@@ -54,7 +115,13 @@ describe('lobby', () => {
       }
     }
     room = { ...room, failedAttempts: 4 };
-    const full = await joinRoom(room, { actorUserId: 'newbie', name: 'Cy', password: 'forest', now, ...fast });
+    const full = await joinRoom(room, {
+      actorUserId: 'newbie',
+      name: 'Cy',
+      password: 'forest',
+      now,
+      ...fast,
+    });
     expect(full.ok).toBe(false);
     if (!full.ok) {
       expect(full.error).toBe('room.full');
@@ -85,7 +152,14 @@ describe('lobby', () => {
       return;
     }
     const created = await createRoom({
-      id: 'room-1', code: '000111', actorUserId: 'host', name: 'Ann', password: 'forest', specialCards: false, now, ...fast,
+      id: 'room-1',
+      code: '000111',
+      actorUserId: 'host',
+      name: 'Ann',
+      password: 'forest',
+      specialCards: false,
+      now,
+      ...fast,
     });
     if (!created.ok || !created.key) {
       throw new Error('key');
@@ -98,7 +172,11 @@ describe('lobby', () => {
       expect(started.view.yourHand.length).toBeGreaterThan(0);
     }
     const late = await joinRoom(started.ok ? started.room : room, {
-      actorUserId: 'new', name: 'Cy', password: 'forest', now, ...fast,
+      actorUserId: 'new',
+      name: 'Cy',
+      password: 'forest',
+      now,
+      ...fast,
     });
     expect(late.ok).toBe(false);
     if (!late.ok) {
@@ -123,7 +201,17 @@ describe('takeCode', () => {
       createdAt: 0,
       finishedAt: null,
       seats: [
-        { slot: 0, userId: 'h', name: 'Ann', isBot: false, botLevel: null, presence: 'online', replaced: false, lastSeenAt: 0, reconnectUntil: null },
+        {
+          slot: 0,
+          userId: 'h',
+          name: 'Ann',
+          isBot: false,
+          botLevel: null,
+          presence: 'online',
+          replaced: false,
+          lastSeenAt: 0,
+          reconnectUntil: null,
+        },
       ],
     };
     let n = 0;

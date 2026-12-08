@@ -566,6 +566,7 @@ async function mergeRoom(
   requestKey: string | null,
   now: number,
   run: (fresh: RoomRecord) => Promise<RoomOutcome>,
+  missing: OnlineErrorCode = 'room.denied',
 ): Promise<Response> {
   const judged = await store().withLock(roomId, async (ctx) => {
     if (ctx.fresh.status === 'closed') {
@@ -589,7 +590,7 @@ async function mergeRoom(
     return { fresh: ctx.fresh, outcome };
   });
   if (!judged.found) {
-    return failure('room.denied');
+    return failure(missing);
   }
   return finish(judged.value.outcome, judged.value.fresh, actorUserId, requestKey);
 }
@@ -635,7 +636,14 @@ async function handleJoin(
 ): Promise<Response> {
   const room = await store().loadByCode(operation.code);
   if (!room) {
-    return failure('room.denied');
+    const ended = await store().loadInactiveByCode(operation.code);
+    if (!ended) {
+      return failure('room.denied');
+    }
+    if (expired(ended, now)) {
+      await store().deleteRoom(ended.id);
+    }
+    return failure('room.closed');
   }
   return mergeRoom(room.id, actorUserId, null, now, (fresh) =>
     joinRoom(fresh, {
@@ -737,7 +745,8 @@ async function handleView(
   if (loaded.status === 'closed') {
     return failure('room.closed');
   }
-  if (!member(loaded, actorUserId)) {
+  const showResult = loaded.status === 'abandoned' || loaded.status === 'finished';
+  if (!member(loaded, actorUserId) && !showResult) {
     return failure(loaded.status === 'playing' ? 'room.seatGone' : 'room.denied');
   }
   if (loaded.status === 'lobby') {
@@ -805,9 +814,19 @@ async function handleView(
     return json({ ok: true, view, botPending: false });
   }
   if (judged.value.kind === 'seatGone') {
-    scheduleBots(judged.value.outcome.room, key, judged.value.outcome.botPending);
-    if (!judged.value.outcome.botPending) {
-      await broadcastIfChanged(judged.value.fresh, judged.value.outcome.room);
+    const settled = judged.value.outcome;
+    if (settled.ok && settled.room.status === 'abandoned') {
+      const view = (await personalView(settled.room, actorUserId, key)) ?? settled.view;
+      if (!settled.botPending) {
+        await broadcastIfChanged(judged.value.fresh, settled.room);
+      }
+      return json({ ok: true, view, botPending: false });
+    }
+    if (settled.ok) {
+      scheduleBots(settled.room, key, settled.botPending);
+      if (!settled.botPending) {
+        await broadcastIfChanged(judged.value.fresh, settled.room);
+      }
     }
     return failure('room.seatGone');
   }
@@ -844,8 +863,15 @@ async function dispatch(actorUserId: string, operation: Operation, now: number):
     case 'heartbeat':
     case 'leave': {
       const loaded = await loadRoom(operation.roomId, now);
+      const gone =
+        operation.op === 'heartbeat' ||
+        operation.op === 'leave' ||
+        operation.op === 'start' ||
+        operation.op === 'kick'
+          ? 'room.closed'
+          : 'room.denied';
       if (loaded === 'missing') {
-        return failure('room.denied');
+        return failure(gone);
       }
       if (loaded === 'expired') {
         return failure('room.closed');
@@ -854,8 +880,13 @@ async function dispatch(actorUserId: string, operation: Operation, now: number):
         operation.op === 'start' || operation.op === 'heartbeat' || operation.op === 'leave'
           ? operation.key
           : null;
-      return mergeRoom(operation.roomId, actorUserId, requestKey, now, (fresh) =>
-        callRoom(operation, fresh, actorUserId, now),
+      return mergeRoom(
+        operation.roomId,
+        actorUserId,
+        requestKey,
+        now,
+        (fresh) => callRoom(operation, fresh, actorUserId, now),
+        gone,
       );
     }
     default: {

@@ -19,7 +19,7 @@ export type RoomCallResult =
 
 const KEY_OPS: readonly RoomOp[] = ['heartbeat', 'leave', 'action', 'start', 'view'];
 const ROOM_STATUSES: readonly RoomStatus[] = ['lobby', 'playing', 'finished', 'abandoned', 'closed'];
-const FATAL_ROOM_ERRORS = new Set(['room.kicked', 'room.closed', 'room.seatGone', 'room.abandoned']);
+const FATAL_ROOM_ERRORS = new Set(['room.kicked', 'room.closed', 'room.seatGone']);
 
 let client: SupabaseClient | null = null;
 let sessionPromise: Promise<void> | null = null;

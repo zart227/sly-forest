@@ -348,6 +348,20 @@ export class RoomStore {
     }
   }
 
+  async loadInactiveByCode(code: string): Promise<RoomRecord | null> {
+    try {
+      const rows = await this.selectRooms(
+        this.sql`r.code = ${code} and r.status in ('finished', 'abandoned', 'closed')`,
+      );
+      if (rows.length === 0) {
+        return null;
+      }
+      return mapRoom(rows[0]);
+    } catch (error) {
+      throw this.fail(error);
+    }
+  }
+
   async createAndClose(closeIds: readonly string[], room: RoomRecord): Promise<void> {
     const ids = [...new Set(closeIds)].sort();
     let last: unknown;

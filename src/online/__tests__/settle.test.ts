@@ -15,6 +15,25 @@ async function openedHand(room: RoomRecord, key: string, playerId: string) {
   return state?.players.find((player) => player.id === playerId)?.hand;
 }
 
+async function botAboutToAccept(source: RoomRecord, key: string): Promise<RoomRecord> {
+  const gone = await leaveRoom(source, { actorUserId: 'guest', key, now });
+  if (!gone.ok || !gone.room.sealed) {
+    throw new Error('sealed');
+  }
+  const opened = await openState(gone.room.sealed, key, gone.room.id, gone.room.version);
+  if (!opened) {
+    throw new Error('open');
+  }
+  const index = opened.players.findIndex((player) => player.id === 's1');
+  const sealed = await sealState(
+    { ...opened, currentPlayerIndex: index, pendingEmptyPlayerId: 's0' },
+    key,
+    gone.room.id,
+    gone.room.version,
+  );
+  return { ...gone.room, sealed };
+}
+
 async function startedRoom(): Promise<{ room: RoomRecord; key: string }> {
   const created = await createRoom({
     id: 'room-1',
@@ -225,6 +244,231 @@ describe('settle', () => {
       const after = await openState(stepped.room.sealed, key, stepped.room.id, stepped.room.version);
       expect(after?.history[after.history.length - 1]).toMatchObject({ type: 'play', playerId: 's1' });
       expect(stepped.botPending).toBe(false);
+    }
+  });
+
+  it('marks a bot move that ends the match finished without a later human action', async () => {
+    const ready = await botAboutToAccept(room, key);
+    const finishedAt = now + 4_000;
+    const finishing = await runBotStep(ready, key, finishedAt, () => ({
+      type: 'accept',
+      playerId: 's1',
+    }));
+    expect(finishing.ok).toBe(true);
+    if (finishing.ok) {
+      expect(finishing.room.status).toBe('finished');
+      expect(finishing.room.finishedAt).toBe(finishedAt);
+      expect(finishing.view.status).toBe('finished');
+      expect(finishing.view.winnerSlot).toBe(0);
+      expect(finishing.botPending).toBe(false);
+    }
+  });
+
+  it('closes the lobby after the host grace deadline and ignores a fresh guest heartbeat', async () => {
+    const created = await createRoom({
+      id: 'room-host-grace',
+      code: '000444',
+      actorUserId: 'host',
+      name: 'Ann',
+      password: 'forest',
+      specialCards: false,
+      now,
+      ...fast,
+    });
+    if (!created.ok || !created.key) {
+      throw new Error('create');
+    }
+    const joined = await joinRoom(created.room, {
+      actorUserId: 'guest',
+      name: 'Bo',
+      password: 'forest',
+      now,
+      ...fast,
+    });
+    if (!joined.ok) {
+      throw new Error('join');
+    }
+    const marked = await heartbeat(joined.room, {
+      actorUserId: 'guest',
+      key: created.key,
+      now: now + STALE_MS,
+    });
+    expect(marked.ok).toBe(true);
+    if (!marked.ok) {
+      return;
+    }
+    expect(marked.room.status).toBe('lobby');
+    expect(marked.room.seats.find((seat) => seat.userId === 'host')).toMatchObject({
+      presence: 'reconnecting',
+      reconnectUntil: now + STALE_MS + GRACE_MS,
+    });
+    const back = await heartbeat(marked.room, {
+      actorUserId: 'host',
+      key: created.key,
+      now: now + STALE_MS + 1_000,
+    });
+    expect(back.ok).toBe(true);
+    if (back.ok) {
+      expect(back.room.status).toBe('lobby');
+      expect(back.room.seats[0]).toMatchObject({ presence: 'online', reconnectUntil: null });
+    }
+
+    const waited = await heartbeat(joined.room, {
+      actorUserId: 'guest',
+      key: created.key,
+      now: now + STALE_MS,
+    });
+    if (!waited.ok) {
+      throw new Error('wait');
+    }
+    const deadline = now + STALE_MS + GRACE_MS;
+    const closed = await heartbeat(waited.room, {
+      actorUserId: 'guest',
+      key: created.key,
+      now: deadline,
+    });
+    expect(closed.ok).toBe(false);
+    if (!closed.ok) {
+      expect(closed.error).toBe('room.closed');
+      expect(closed.room?.status).toBe('closed');
+    }
+    const guestStillFresh = closed.ok ? null : closed.room?.seats.find((seat) => seat.slot === 1);
+    expect(guestStillFresh?.lastSeenAt).toBe(now + STALE_MS);
+
+    const jumped = await heartbeat(joined.room, {
+      actorUserId: 'guest',
+      key: created.key,
+      now: deadline,
+    });
+    expect(jumped.ok).toBe(false);
+    if (!jumped.ok) {
+      expect(jumped.error).toBe('room.closed');
+    }
+  });
+
+  it('does not close a lobby when only a guest has gone quiet', async () => {
+    const created = await createRoom({
+      id: 'room-guest-stale',
+      code: '000555',
+      actorUserId: 'host',
+      name: 'Ann',
+      password: 'forest',
+      specialCards: false,
+      now,
+      ...fast,
+    });
+    if (!created.ok || !created.key) {
+      throw new Error('create');
+    }
+    const joined = await joinRoom(created.room, {
+      actorUserId: 'guest',
+      name: 'Bo',
+      password: 'forest',
+      now: now - STALE_MS - GRACE_MS,
+      ...fast,
+    });
+    if (!joined.ok) {
+      throw new Error('join');
+    }
+    const beat = await heartbeat(joined.room, { actorUserId: 'host', key: created.key, now });
+    expect(beat.ok).toBe(true);
+    if (beat.ok) {
+      expect(beat.room.status).toBe('lobby');
+      expect(beat.room.seats.some((seat) => seat.userId === 'guest')).toBe(true);
+    }
+  });
+
+  it('does not seat the same player again after the grace deadline', async () => {
+    const guest = room.seats.find((seat) => seat.userId === 'guest');
+    if (!guest) {
+      throw new Error('guest');
+    }
+    const expired: RoomRecord = {
+      ...room,
+      seats: room.seats.map((seat) =>
+        seat.userId === 'guest'
+          ? { ...seat, lastSeenAt: now - STALE_MS - GRACE_MS, reconnectUntil: now }
+          : seat,
+      ),
+    };
+    const again = await joinRoom(expired, {
+      actorUserId: 'guest',
+      name: 'Bo',
+      password: 'forest',
+      now,
+      ...fast,
+    });
+    expect(again.ok).toBe(false);
+    if (!again.ok) {
+      expect(again.error).toBe('room.seatGone');
+      expect(again.room?.seats.find((seat) => seat.slot === guest.slot)).toMatchObject({
+        isBot: true,
+        botLevel: 'medium',
+        userId: null,
+        replaced: true,
+        presence: 'replaced',
+      });
+      expect(again.room?.seats.some((seat) => seat.userId === 'guest')).toBe(false);
+      expect(again.room?.status).toBe('playing');
+    }
+  });
+
+  it('returns the abandoned table to a member whose heartbeat replaces the last human', async () => {
+    const due = now + STALE_MS + GRACE_MS;
+    const quiet: RoomRecord = {
+      ...room,
+      seats: room.seats.map((seat) => ({ ...seat, reconnectUntil: due })),
+    };
+    const beat = await heartbeat(quiet, { actorUserId: 'host', key, now: due });
+    expect(beat.ok).toBe(true);
+    if (!beat.ok) {
+      return;
+    }
+    expect(beat.room.status).toBe('abandoned');
+    expect(beat.room.finishedAt).toBe(due);
+    expect(beat.view.status).toBe('abandoned');
+    expect(beat.view.winnerSlot).toBeNull();
+    const later = await heartbeat(beat.room, { actorUserId: 'host', key, now: due + 1_000 });
+    expect(later.ok).toBe(true);
+    if (later.ok) {
+      expect(later.view.status).toBe('abandoned');
+      expect(later.room.status).toBe('abandoned');
+    }
+  });
+
+  it('closes a lobby join after the host grace deadline instead of sitting the host back down', async () => {
+    const created = await createRoom({
+      id: 'room-host-rejoin',
+      code: '000666',
+      actorUserId: 'host',
+      name: 'Ann',
+      password: 'forest',
+      specialCards: false,
+      now,
+      ...fast,
+    });
+    if (!created.ok) {
+      throw new Error('create');
+    }
+    const quiet: RoomRecord = {
+      ...created.room,
+      seats: created.room.seats.map((seat) =>
+        seat.userId === 'host'
+          ? { ...seat, lastSeenAt: now - STALE_MS - GRACE_MS, reconnectUntil: now }
+          : seat,
+      ),
+    };
+    const again = await joinRoom(quiet, {
+      actorUserId: 'host',
+      name: 'Ann',
+      password: 'forest',
+      now,
+      ...fast,
+    });
+    expect(again.ok).toBe(false);
+    if (!again.ok) {
+      expect(again.error).toBe('room.closed');
+      expect(again.room?.status).toBe('closed');
     }
   });
 });
