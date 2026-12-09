@@ -68,6 +68,13 @@
     "preset": "jest-expo/node",
     "testMatch": [
       "**/__tests__/**/*.test.ts"
+    ],
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/\\.worktrees/"
+    ],
+    "modulePathIgnorePatterns": [
+      "/\\.worktrees/"
     ]
   },
   "private": true
