@@ -65,7 +65,8 @@
     "caught": "Caught!",
     "honest": "Honest!",
     "continue": "Continue",
-    "burned": "The pile is gone"
+    "burned": "The pile is gone",
+    "taken": "{{name}} takes {{count}} cards"
   },
   "results": {
     "title": "Results",

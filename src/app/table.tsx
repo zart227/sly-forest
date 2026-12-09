@@ -2,9 +2,16 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 
 import { animationConfig } from '@/animations/animationConfig';
+import { useFxEnabled } from '@/animations/useReduceMotion';
 import { tableBackground } from '@/assets';
 import { Card } from '@/components/Card';
 import { ClaimBubble } from '@/components/ClaimBubble';
@@ -16,9 +23,10 @@ import { DealLayer } from '@/components/animations/DealLayer';
 import type { Point } from '@/components/animations/FlyingCard';
 import { PileDust } from '@/components/animations/PileDust';
 import { PlaceLayer } from '@/components/animations/PlaceLayer';
+import { QuadLayer } from '@/components/animations/QuadLayer';
 import { humanChallenge } from '@/features/table/challengeChoice';
 import { acceptControlDisabled, addControlDisabled } from '@/features/table/tableControls';
-import { ANIMALS, type Animal } from '@/engine';
+import { ANIMALS, type Animal, type GameEvent } from '@/engine';
 import { useGame } from '@/store/gameStore';
 import { cardSize, colors, hitSize } from '@/theme';
 
@@ -35,6 +43,7 @@ export default function TableScreen() {
   const size = cardSize(width);
   const setup = useGame((state) => state.setup);
   const state = useGame((state) => state.state);
+  const events = useGame((store) => store.events);
   const inputLocked = useGame((state) => state.inputLocked);
   const covered = useGame((state) => state.covered);
   const revealPending = useGame((state) => state.revealPending);
@@ -63,7 +72,42 @@ export default function TableScreen() {
   const lastCount = state?.pile[state.pile.length - 1]?.cards.length ?? 0;
   const lastPlayCards = state?.pile[state.pile.length - 1]?.cards ?? [];
   const lastPlayKey = lastPlayCards.map((card) => card.id).join(',');
+  const quadDiscard = events.find(
+    (event): event is Extract<GameEvent, { type: 'QuadDiscarded' }> =>
+      event.type === 'QuadDiscarded',
+  );
   const revealCardId = revealPick?.key === lastPlayKey ? revealPick.cardId : null;
+  const fxEnabled = useFxEnabled();
+  const tensionTotal =
+    animationConfig.tension.shakeMs +
+    animationConfig.tension.zoomMs +
+    animationConfig.tension.holdMs;
+  const tension = useSharedValue(0);
+  const pileStyle = useAnimatedStyle(() => {
+    const elapsed = tension.value * tensionTotal;
+    const shakeProgress = Math.min(1, elapsed / animationConfig.tension.shakeMs);
+    const shakeX =
+      elapsed < animationConfig.tension.shakeMs
+        ? Math.sin(shakeProgress * Math.PI * 6) *
+          animationConfig.tension.shakePx *
+          (1 - shakeProgress)
+        : 0;
+    const zoom =
+      1 +
+      (animationConfig.tension.zoom - 1) *
+        Math.min(1, elapsed / animationConfig.tension.zoomMs);
+    return { transform: [{ translateX: shakeX }, { scale: zoom }] };
+  });
+
+  useEffect(() => {
+    tension.value = 0;
+    if (revealPending && fxEnabled) {
+      tension.value = withTiming(1, {
+        duration: tensionTotal,
+        easing: Easing.linear,
+      });
+    }
+  }, [fxEnabled, revealPending, tension, tensionTotal]);
 
   const dealTargets = useMemo<readonly Point[]>(() => {
     if (!seatsBox || !handBox || opponents.length === 0) {
@@ -88,13 +132,20 @@ export default function TableScreen() {
       return;
     }
     if (revealPending) {
-      router.push('/reveal');
       return;
     }
     if (state.phase === 'finished') {
       router.replace('/results');
     }
   }, [revealPending, state]);
+
+  useEffect(() => {
+    if (!revealPending) {
+      return;
+    }
+    const timer = setTimeout(() => router.push('/reveal'), fxEnabled ? tensionTotal : 0);
+    return () => clearTimeout(timer);
+  }, [fxEnabled, revealPending, tensionTotal]);
 
   useEffect(() => {
     let last = useGame.getState().playSeq;
@@ -174,7 +225,9 @@ export default function TableScreen() {
         </View>
         <ClaimBubble animal={state.claim} count={lastCount || pileCount} />
         <View onLayout={(event) => setPileBox(event.nativeEvent.layout)}>
-          <Pile pile={state.pile} width={size.width} height={size.height} />
+          <Animated.View style={pileStyle}>
+            <Pile pile={state.pile} width={size.width} height={size.height} />
+          </Animated.View>
         </View>
         <Text style={styles.hint}>
           {canAct ? t('table.yourTurn') : t('table.botTurn')}
@@ -335,6 +388,15 @@ export default function TableScreen() {
             y={placeTo.y}
             size={96}
             durationMs={animationConfig.place.dustMs}
+          />
+        ) : null}
+        {quadDiscard && placeTo ? (
+          <QuadLayer
+            key={`quad-${placeSeq ?? 0}`}
+            animal={quadDiscard.animal}
+            cardWidth={size.width}
+            cardHeight={size.height}
+            center={placeTo}
           />
         ) : null}
       </ScrollView>

@@ -10,7 +10,7 @@ export const animationConfig = {
   caught: { shakeMs: 400, shakePx: 6, spriteMs: 500, scale: 1.6 },
   honest: { durationMs: 400, spriteMs: 450, scale: 1.5 },
   swoosh: { flightMs: 450, staggerMs: 40 },
-  quad: { scale: 1.15, holdMs: 600, flightMs: 400 },
+  quad: { scale: 1.15, holdMs: 600, flightMs: 400, flipMs: 380, gatherMs: 220 },
   turn: { pulseMs: 800, scale: 1.1 },
   win: { confettiMs: 3000, bounceMs: 500, crownMs: 1500 },
   lose: { durationMs: 800 },

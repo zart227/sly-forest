@@ -11,7 +11,11 @@ import { ClaimBubble } from '@/components/ClaimBubble';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { SpriteSheetPlayer } from '@/components/SpriteSheetPlayer';
 import { DealLayer } from '@/components/animations/DealLayer';
+import { FlipCard } from '@/components/animations/FlipCard';
 import { PlaceLayer } from '@/components/animations/PlaceLayer';
+import { QuadLayer } from '@/components/animations/QuadLayer';
+import { ShakeView } from '@/components/animations/ShakeView';
+import { TakePileLayer } from '@/components/animations/TakePileLayer';
 import { CardEffect } from '@/components/effects/CardEffect';
 import type { Card as EngineCard } from '@/engine';
 import { haptic, playSound } from '@/services/feedback';
@@ -114,7 +118,7 @@ const items: readonly DemoItem[] = [
   },
 ];
 
-const motionKeys = ['deal', 'fan', 'place', 'claim'] as const;
+const motionKeys = ['deal', 'fan', 'place', 'claim', 'tension', 'flip', 'swoosh', 'quad'] as const;
 type MotionKey = (typeof motionKeys)[number];
 
 const motionSounds: Record<MotionKey, SoundName> = {
@@ -122,6 +126,10 @@ const motionSounds: Record<MotionKey, SoundName> = {
   fan: 'flip',
   place: 'place',
   claim: 'turn',
+  tension: 'turn',
+  flip: 'flip',
+  swoosh: 'swoosh',
+  quad: 'quad',
 };
 
 const demoCard: EngineCard = { id: 'demo', kind: 'animal', animal: 'fox' };
@@ -201,6 +209,44 @@ export default function DemoScreen() {
     }
     if (motion === 'claim') {
       return <ClaimBubble key={`claim-${run}`} animal="fox" count={2} />;
+    }
+    if (motion === 'tension') {
+      return (
+        <ShakeView
+          key={`tension-${run}`}
+          active
+          amplitude={animationConfig.tension.shakePx}
+          durationMs={animationConfig.tension.shakeMs}
+        >
+          <Card card={demoCard} width={120} height={180} />
+        </ShakeView>
+      );
+    }
+    if (motion === 'flip') {
+      return <FlipCard key={`flip-${run}`} card={demoCard} width={120} height={180} />;
+    }
+    if (motion === 'swoosh') {
+      return (
+        <TakePileLayer
+          key={`swoosh-${run}`}
+          from={{ x: stageWidth * 0.5, y: stageHeight * 0.8 }}
+          to={{ x: stageWidth * 0.82, y: stageHeight * 0.2 }}
+          count={4}
+          cardWidth={56}
+          cardHeight={84}
+        />
+      );
+    }
+    if (motion === 'quad') {
+      return (
+        <QuadLayer
+          key={`quad-${run}`}
+          animal="fox"
+          cardWidth={64}
+          cardHeight={96}
+          center={{ x: stageWidth / 2, y: stageHeight / 2 }}
+        />
+      );
     }
     return <Card key="fan" card={demoCard} selected={run % 2 === 1} width={120} height={180} />;
   }, [motion, run, stage]);
