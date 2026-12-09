@@ -1,0 +1,30 @@
+/// <reference types="node" />
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+function latestCleanupBody(): string {
+  const dir = join(process.cwd(), 'supabase/migrations');
+  const combined = readdirSync(dir)
+    .filter((name) => name.endsWith('.sql'))
+    .sort()
+    .map((name) => readFileSync(join(dir, name), 'utf8'))
+    .join('\n');
+  const parts = combined.split(/create or replace function private\.cleanup_online_rooms/i);
+  const tail = parts[parts.length - 1] ?? '';
+  const end = tail.indexOf('$$;');
+  return end === -1 ? tail : tail.slice(0, end);
+}
+
+describe('cleanup_online_rooms', () => {
+  const body = latestCleanupBody();
+
+  it('deletes idle anonymous users with no seat after the room purge', () => {
+    const roomsAt = body.search(/delete from rooms/i);
+    const usersAt = body.search(/delete from auth\.users/i);
+    expect(roomsAt).toBeGreaterThanOrEqual(0);
+    expect(usersAt).toBeGreaterThan(roomsAt);
+    expect(body).toMatch(/is_anonymous is true/);
+    expect(body).toMatch(/coalesce\(last_sign_in_at, created_at\) < now_ts - interval '30 days'/);
+    expect(body).toMatch(/not exists \(\s*select 1\s*from seats s\s*where s\.user_id = u\.id/i);
+  });
+});

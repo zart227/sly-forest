@@ -30,7 +30,7 @@ Migrations under `supabase/migrations/` create:
 - `private` rooms/seats and redacted public helpers
 - `USAGE` on `private` for `authenticated` (membership checks for Realtime)
 - `private.rooms.bot_step_at` (single bot-loop guard)
-- `private.cleanup_online_rooms(...)` plus optional `pg_cron` schedule
+- `private.cleanup_online_rooms(...)` plus optional `pg_cron` schedule. The same function deletes idle anonymous users who hold no seat.
 
 Confirm `bot_step_at` and `cleanup_online_rooms` exist after apply.
 
@@ -81,6 +81,7 @@ Retention (also in `docs/privacy.md`):
 - idle lobbies: no human heartbeat for 1 hour
 - playing tables: no human heartbeat for 15 minutes
 - `finished` / `abandoned`: kept 1 hour after `finished_at`
+- anonymous users (`auth.users.is_anonymous`) with no row in `private.seats` and no activity for 30 days (`coalesce(last_sign_in_at, created_at)`). Room rows are deleted first, so a seat in a room removed by the same run does not keep the user.
 
 If `pg_cron` cannot be enabled on the plan, the migration still creates the SQL function. Fallback: a scheduled Edge Function (or manual SQL) that connects with `ROOM_DATABASE_URL` and runs `select private.cleanup_online_rooms();`.
 
