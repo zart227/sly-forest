@@ -29,7 +29,7 @@ function opening(view: BotView, rng: Rng): GameAction {
 }
 
 function tryAdd(view: BotView, rng: Rng): GameAction | null {
-  if (!view.claim || !view.rules.allowBelieveOnLastCard || view.hand.length < view.rules.minCardsPerMove) {
+  if (!view.claim || view.hand.length < view.rules.minCardsPerMove) {
     return null;
   }
   const matching = view.hand.filter(

@@ -44,6 +44,7 @@ function HandComponent({
   return (
     <ScrollView
       horizontal
+      nestedScrollEnabled
       scrollEnabled={layout.scroll}
       showsHorizontalScrollIndicator={layout.scroll}
       style={{ width: availableWidth, height: frameHeight }}

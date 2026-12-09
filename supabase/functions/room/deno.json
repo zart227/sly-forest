@@ -1,0 +1,9 @@
+{
+  "imports": {
+    "@/engine": "../../../src/engine/index.ts",
+    "@/bots": "../../../src/bots/index.ts",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.120.0",
+    "postgres": "npm:postgres@3.4.7"
+  },
+  "unstable": ["sloppy-imports"]
+}

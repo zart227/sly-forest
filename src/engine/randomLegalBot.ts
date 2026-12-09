@@ -46,7 +46,7 @@ export function randomLegalAction(state: GameState, rng: Rng): GameAction {
   if (state.claim === null) {
     return playOne(player, rng);
   }
-  if (state.rules.allowBelieveOnLastCard && player.hand.length > 0 && rng.next() < 0.7) {
+  if (player.hand.length > 0 && rng.next() < 0.7) {
     const card = oneCard(player.hand, rng);
     return { type: 'add', playerId: player.id, cardIds: [card.id] };
   }

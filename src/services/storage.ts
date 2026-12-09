@@ -42,6 +42,10 @@ export const storageKeys = {
   match: 'match',
   settings: 'settings',
   stats: 'stats',
+  roomKey: 'online-room-key',
+  roomId: 'online-room-id',
+  replacedSeen: 'online-replaced-seen',
+  recordedRooms: 'online-recorded-rooms',
 } as const;
 
 export function readValue(key: string): string | undefined {

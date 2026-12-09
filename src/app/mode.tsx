@@ -10,9 +10,15 @@ export default function ModeScreen() {
   return (
     <View style={styles.screen}>
       <Text style={styles.title}>{t('mode.title')}</Text>
-      <PrimaryButton label={t('mode.bots')} onPress={() => router.push({ pathname: '/setup', params: { mode: 'bots' } })} />
-      <PrimaryButton label={t('mode.pass')} onPress={() => router.push({ pathname: '/setup', params: { mode: 'pass' } })} />
-      <PrimaryButton label={`${t('mode.online')} (${t('mode.soon')})`} onPress={() => undefined} disabled />
+      <PrimaryButton
+        label={t('mode.bots')}
+        onPress={() => router.push({ pathname: '/setup', params: { mode: 'bots' } })}
+      />
+      <PrimaryButton
+        label={t('mode.pass')}
+        onPress={() => router.push({ pathname: '/setup', params: { mode: 'pass' } })}
+      />
+      <PrimaryButton label={t('mode.online')} onPress={() => router.push('/online')} />
       <PrimaryButton label={t('common.back')} onPress={() => router.back()} />
     </View>
   );
