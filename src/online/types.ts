@@ -57,6 +57,7 @@ export type PublicSeat = {
   readonly presence: Presence;
   readonly replaced: boolean;
   readonly cardCount: number;
+  readonly reconnectUntil: number | null;
 };
 
 export type PrivateView = {

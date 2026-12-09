@@ -13,7 +13,9 @@ import {
   clearRoomSession,
   isFatalRoomError,
   peekView,
+  reconnectSeatLabel,
   seatTitle,
+  useNowWhile,
   useRoomConnection,
 } from '@/services/onlineApi';
 import { readValue, storageKeys } from '@/services/storage';
@@ -43,13 +45,20 @@ export default function LobbyScreen() {
   const [starting, setStarting] = useState(false);
   const busyRef = useRef(false);
   const roomId = view?.roomId ?? readValue(storageKeys.roomId) ?? null;
+  const reconnecting = view?.seats.some((seat) => seat.presence === 'reconnecting') ?? false;
+  const now = useNowWhile(reconnecting);
 
   function adopt(next: PrivateView): void {
     setView((current) => adoptView(current, next));
   }
 
   function fail(code: string): void {
-    if (isFatalRoomError(code)) {
+    const status = view?.status ?? peekView()?.status ?? null;
+    if (code === 'room.seatGone' && status === 'playing') {
+      router.replace('/online-table');
+      return;
+    }
+    if (isFatalRoomError(code, status)) {
       clearRoomSession();
       router.replace('/mode');
       return;
@@ -91,8 +100,8 @@ export default function LobbyScreen() {
   }, [starting, view?.status]);
 
   function seatName(seat: PublicSeat): string {
-    const title = seatTitle(seat, t('online.botName', { n: seat.slot }));
-    return seat.presence === 'reconnecting' ? `${title} · ${t('online.reconnecting')}` : title;
+    const title = seatTitle(seat, t('online.botName', { n: seat.slot }), t('online.botMark'));
+    return reconnectSeatLabel(seat, title, t('online.reconnecting'), now);
   }
 
   async function changeRoom(

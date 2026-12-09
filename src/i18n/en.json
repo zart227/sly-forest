@@ -148,6 +148,8 @@
     "leaveConfirm": "Leave this room?",
     "leaveBot": "If you leave, a bot will take your seat",
     "botName": "Bot {{n}}",
+    "botMark": "bot",
+    "youReplaced": "A bot took your seat",
     "replaced": "{{name}} left and a bot took the seat",
     "reconnecting": "Reconnecting",
     "waiting": "Waiting for {{name}}",

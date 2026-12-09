@@ -4,7 +4,7 @@ import {
   FunctionsRelayError,
   type SupabaseClient,
 } from '@supabase/supabase-js';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { HEARTBEAT_MS } from '@/online/constants';
 import type { PrivateView, PublicSeat, RoomStatus } from '@/online/types';
@@ -167,19 +167,64 @@ export function clearRoomSession(): void {
   removeValue(storageKeys.roomKey);
 }
 
-export function isFatalRoomError(error: string): boolean {
+export function isFatalRoomError(error: string, status?: RoomStatus | null): boolean {
+  if (error === 'room.seatGone' && status === 'playing') {
+    return false;
+  }
   return FATAL_ROOM_ERRORS.has(error);
 }
 
-/** Original bots are translated on the phone. A replaced human keeps their name, plus a bot mark. */
-export function seatTitle(seat: PublicSeat, botName: string): string {
+/**
+ * Original bots are translated on the phone (`botName`), including when the stored name is empty.
+ * A replaced human keeps their name. Both get a permanent `(botMark)`.
+ */
+export function seatTitle(seat: PublicSeat, botName: string, botMark: string): string {
   if (seat.replaced) {
-    return `${seat.name} ●`;
+    return `${seat.name} (${botMark})`;
   }
   if (seat.isBot) {
-    return botName;
+    return `${botName} (${botMark})`;
   }
   return seat.name;
+}
+
+/** Remaining time until replacement, as `m:ss`. Null when the seat has no deadline. */
+export function formatReconnectCountdown(reconnectUntil: number | null, now: number): string | null {
+  if (typeof reconnectUntil !== 'number') {
+    return null;
+  }
+  const secondsLeft = Math.max(0, Math.ceil((reconnectUntil - now) / 1000));
+  const minutes = Math.floor(secondsLeft / 60);
+  const seconds = secondsLeft % 60;
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+}
+
+export function reconnectSeatLabel(
+  seat: PublicSeat,
+  title: string,
+  reconnecting: string,
+  now: number,
+): string {
+  if (seat.presence !== 'reconnecting') {
+    return title;
+  }
+  const countdown = formatReconnectCountdown(seat.reconnectUntil, now);
+  return countdown === null ? `${title} · ${reconnecting}` : `${title} · ${reconnecting} ${countdown}`;
+}
+
+/** Ticks once a second while a seat is reconnecting so the countdown moves without a new server view. */
+export function useNowWhile(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) {
+      return undefined;
+    }
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [active]);
+  return now;
 }
 
 function readIdList(key: string): Set<string> {

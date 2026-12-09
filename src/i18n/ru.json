@@ -148,6 +148,8 @@
     "leaveConfirm": "Выйти из комнаты?",
     "leaveBot": "Если выйти, место займёт бот",
     "botName": "Бот {{n}}",
+    "botMark": "бот",
+    "youReplaced": "Вас заменил бот",
     "replaced": "{{name}} вышла, место занял бот",
     "reconnecting": "Переподключается",
     "waiting": "Ждём {{name}}",
