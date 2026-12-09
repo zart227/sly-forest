@@ -67,6 +67,6 @@ Sly Forest is a game of honesty and memory. No in-app purchases.
 
 ## Реквизиты
 
-**Продавец в магазинах:** ArtSoft LLC
-**Копирайт:** © 2026 ArtSoft LLC
-**Bundle id:** `com.artsoft.slyforest` (iOS и Android)
+**Продавец в магазинах:** _Имя Фамилия_ (личный аккаунт разработчика)
+**Копирайт:** © 2026 _Имя Фамилия_
+**Bundle id:** `com.artsoft.slyforest` (iOS и Android). Идентификатор не обязан совпадать с продавцом; после публикации не меняется.
