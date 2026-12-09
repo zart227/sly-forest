@@ -4,8 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { humanChallenge } from '@/features/table/challengeChoice';
-import { acceptControlDisabled, addControlDisabled } from '@/features/table/tableControls';
+import { animationConfig } from '@/animations/animationConfig';
 import { tableBackground } from '@/assets';
 import { Card } from '@/components/Card';
 import { ClaimBubble } from '@/components/ClaimBubble';
@@ -13,9 +12,22 @@ import { Hand } from '@/components/Hand';
 import { Pile } from '@/components/Pile';
 import { PlayerSeat } from '@/components/PlayerSeat';
 import { PrimaryButton } from '@/components/PrimaryButton';
+import { DealLayer } from '@/components/animations/DealLayer';
+import type { Point } from '@/components/animations/FlyingCard';
+import { PileDust } from '@/components/animations/PileDust';
+import { PlaceLayer } from '@/components/animations/PlaceLayer';
+import { humanChallenge } from '@/features/table/challengeChoice';
+import { acceptControlDisabled, addControlDisabled } from '@/features/table/tableControls';
 import { ANIMALS, type Animal } from '@/engine';
 import { useGame } from '@/store/gameStore';
 import { cardSize, colors, hitSize } from '@/theme';
+
+type Box = {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
 
 export default function TableScreen() {
   const { t } = useTranslation();
@@ -26,15 +38,49 @@ export default function TableScreen() {
   const inputLocked = useGame((state) => state.inputLocked);
   const covered = useGame((state) => state.covered);
   const revealPending = useGame((state) => state.revealPending);
+  const dealPending = useGame((state) => state.dealPending);
   const errorCode = useGame((state) => state.errorCode);
   const dispatch = useGame((state) => state.dispatch);
   const uncover = useGame((state) => state.uncover);
+  const finishDeal = useGame((state) => state.finishDeal);
   const leave = useGame((state) => state.leave);
   const [selected, setSelected] = useState<string[]>([]);
   const [claim, setClaim] = useState<Animal>('fox');
   const [revealPick, setRevealPick] = useState<{ key: string; cardId: string } | null>(null);
-  const lastPlayKey = state?.pile[state.pile.length - 1]?.cards.map((card) => card.id).join(',') ?? '';
+  const [seatsBox, setSeatsBox] = useState<Box | null>(null);
+  const [handBox, setHandBox] = useState<Box | null>(null);
+  const [pileBox, setPileBox] = useState<Box | null>(null);
+  const [placeSeq, setPlaceSeq] = useState<number | null>(null);
+
+  const current = state?.players[state.currentPlayerIndex];
+  const selfId = setup?.mode === 'pass' ? current?.id : 'p0';
+  const self = state?.players.find((player) => player.id === selfId);
+  const opponents = useMemo(
+    () => state?.players.filter((player) => player.id !== selfId) ?? [],
+    [selfId, state],
+  );
+  const pileCount = state?.pile.reduce((sum, play) => sum + play.cards.length, 0) ?? 0;
+  const lastCount = state?.pile[state.pile.length - 1]?.cards.length ?? 0;
+  const lastPlayCards = state?.pile[state.pile.length - 1]?.cards ?? [];
+  const lastPlayKey = lastPlayCards.map((card) => card.id).join(',');
   const revealCardId = revealPick?.key === lastPlayKey ? revealPick.cardId : null;
+
+  const dealTargets = useMemo<readonly Point[]>(() => {
+    if (!seatsBox || !handBox || opponents.length === 0) {
+      return [];
+    }
+    const seats = opponents.map((_, index) => ({
+      x: seatsBox.x + (seatsBox.width * (index + 0.5)) / opponents.length,
+      y: seatsBox.y + seatsBox.height / 2,
+    }));
+    return [
+      ...seats,
+      {
+        x: handBox.x + handBox.width / 2,
+        y: handBox.y + Math.min(handBox.height, 80) / 2,
+      },
+    ];
+  }, [handBox, opponents, seatsBox]);
 
   useEffect(() => {
     if (!state) {
@@ -50,19 +96,22 @@ export default function TableScreen() {
     }
   }, [revealPending, state]);
 
-  const current = state?.players[state.currentPlayerIndex];
-  const selfId = setup?.mode === 'pass' ? current?.id : 'p0';
-  const self = state?.players.find((player) => player.id === selfId);
-  const opponents = state?.players.filter((player) => player.id !== selfId) ?? [];
-  const pileCount = state?.pile.reduce((sum, play) => sum + play.cards.length, 0) ?? 0;
-  const lastCount = state?.pile[state.pile.length - 1]?.cards.length ?? 0;
+  useEffect(() => {
+    let last = useGame.getState().playSeq;
+    return useGame.subscribe((next) => {
+      if (next.playSeq !== last) {
+        last = next.playSeq;
+        setPlaceSeq(last);
+      }
+    });
+  }, []);
+
   const canAct = Boolean(state && self && current?.id === self.id && !inputLocked && !covered);
   const min = state?.rules.minCardsPerMove ?? 1;
   const max = state?.rules.maxCardsPerMove ?? 5;
   const countOk = selected.length >= min && selected.length <= max;
 
   const claimChoices = useMemo(() => ANIMALS, []);
-  const lastPlayCards = state?.pile[state.pile.length - 1]?.cards ?? [];
   const challengeAction =
     state && self
       ? humanChallenge({
@@ -91,11 +140,28 @@ export default function TableScreen() {
     );
   }
 
+  const dealFrom =
+    seatsBox && handBox
+      ? {
+          x: handBox.x + handBox.width / 2,
+          y: (seatsBox.y + seatsBox.height + handBox.y) / 2,
+        }
+      : null;
+  const placeFrom = handBox
+    ? {
+        x: handBox.x + handBox.width / 2,
+        y: handBox.y + Math.min(handBox.height, 120) / 2,
+      }
+    : null;
+  const placeTo = pileBox
+    ? { x: pileBox.x + pileBox.width / 2, y: pileBox.y + pileBox.height / 2 }
+    : null;
+
   return (
     <View style={styles.screen}>
       <Image source={tableBackground} style={StyleSheet.absoluteFill} contentFit="cover" />
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-        <View style={styles.top}>
+        <View style={styles.top} onLayout={(event) => setSeatsBox(event.nativeEvent.layout)}>
           {opponents.map((player, index) => (
             <PlayerSeat
               key={player.id}
@@ -107,25 +173,31 @@ export default function TableScreen() {
           ))}
         </View>
         <ClaimBubble animal={state.claim} count={lastCount || pileCount} />
-        <Pile pile={state.pile} width={size.width} height={size.height} />
+        <View onLayout={(event) => setPileBox(event.nativeEvent.layout)}>
+          <Pile pile={state.pile} width={size.width} height={size.height} />
+        </View>
         <Text style={styles.hint}>
           {canAct ? t('table.yourTurn') : t('table.botTurn')}
           {errorCode ? ` · ${t(`errors.${errorCode}`)}` : ''}
         </Text>
-        <Hand
-          cards={self.hand}
-          selectedIds={selected}
-          width={size.width}
-          height={size.height}
-          availableWidth={Math.max(width - 24, size.width)}
-          disabled={!canAct}
-          faceDown={false}
-          onToggle={(id) =>
-            setSelected((currentIds) =>
-              currentIds.includes(id) ? currentIds.filter((item) => item !== id) : [...currentIds, id],
-            )
-          }
-        />
+        <View onLayout={(event) => setHandBox(event.nativeEvent.layout)}>
+          <Hand
+            cards={self.hand}
+            selectedIds={selected}
+            width={size.width}
+            height={size.height}
+            availableWidth={Math.max(width - 24, size.width)}
+            disabled={!canAct}
+            faceDown={false}
+            onToggle={(id) =>
+              setSelected((currentIds) =>
+                currentIds.includes(id)
+                  ? currentIds.filter((item) => item !== id)
+                  : [...currentIds, id],
+              )
+            }
+          />
+        </View>
         {state.claim === null ? (
           <ScrollView
             horizontal
@@ -236,6 +308,35 @@ export default function TableScreen() {
             router.replace('/');
           }}
         />
+        {dealPending && dealFrom && dealTargets.length > 0 ? (
+          <DealLayer
+            key="deal"
+            from={dealFrom}
+            targets={dealTargets}
+            cardWidth={Math.round(size.width * 0.9)}
+            cardHeight={Math.round(size.height * 0.9)}
+            onDone={finishDeal}
+          />
+        ) : null}
+        {placeSeq !== null && placeFrom && placeTo ? (
+          <PlaceLayer
+            key={`place-${placeSeq}`}
+            from={placeFrom}
+            to={placeTo}
+            count={Math.max(1, lastPlayCards.length)}
+            cardWidth={size.width}
+            cardHeight={size.height}
+          />
+        ) : null}
+        {placeSeq !== null && placeTo ? (
+          <PileDust
+            key={`dust-${placeSeq}`}
+            x={placeTo.x}
+            y={placeTo.y}
+            size={96}
+            durationMs={animationConfig.place.dustMs}
+          />
+        ) : null}
       </ScrollView>
     </View>
   );

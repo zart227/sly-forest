@@ -25,10 +25,13 @@ type GameStore = {
   inputLocked: boolean;
   covered: boolean;
   revealPending: boolean;
+  dealPending: boolean;
+  playSeq: number;
   errorCode: string | null;
   startGame: (setup: Setup) => void;
   dispatch: (action: GameAction) => void;
   acknowledgeReveal: () => void;
+  finishDeal: () => void;
   uncover: () => void;
   resume: () => boolean;
   leave: () => void;
@@ -116,6 +119,7 @@ function commit(action: GameAction, fromBot: boolean): void {
     return;
   }
   const challenged = result.events.some((event) => event.type === 'BluffCalled');
+  const played = result.events.some((event) => event.type === 'CardsPlayed');
   const finished = result.state.phase === 'finished';
   if (finished && !recorded) {
     recorded = true;
@@ -128,6 +132,8 @@ function commit(action: GameAction, fromBot: boolean): void {
     events: result.events,
     errorCode: null,
     revealPending: challenged,
+    dealPending: false,
+    playSeq: useGame.getState().playSeq + (played ? 1 : 0),
     covered: setup.mode === 'pass' && !finished && !challenged,
     inputLocked: fromBot || challenged || finished || setup.mode === 'pass',
   });
@@ -143,6 +149,8 @@ export const useGame = create<GameStore>((set, get) => ({
   inputLocked: false,
   covered: false,
   revealPending: false,
+  dealPending: false,
+  playSeq: 0,
   errorCode: null,
   startGame: (setup) => {
     clearTimer();
@@ -169,6 +177,8 @@ export const useGame = create<GameStore>((set, get) => ({
       events: [],
       errorCode: null,
       revealPending: false,
+      dealPending: true,
+      playSeq: 0,
       covered: setup.mode === 'pass',
       inputLocked: setup.mode === 'pass',
     });
@@ -191,6 +201,9 @@ export const useGame = create<GameStore>((set, get) => ({
       queueOpponent();
     }
   },
+  finishDeal: () => {
+    set({ dealPending: false });
+  },
   uncover: () => {
     set({ covered: false, inputLocked: false });
   },
@@ -208,6 +221,7 @@ export const useGame = create<GameStore>((set, get) => ({
       events: [],
       errorCode: null,
       revealPending: false,
+      dealPending: false,
       covered: match.setup.mode === 'pass',
       inputLocked: match.setup.mode === 'pass',
     });
@@ -225,6 +239,7 @@ export const useGame = create<GameStore>((set, get) => ({
       events: [],
       errorCode: null,
       revealPending: false,
+      dealPending: false,
       covered: false,
       inputLocked: false,
     });

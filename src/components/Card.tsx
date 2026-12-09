@@ -1,9 +1,13 @@
 import { Image } from 'expo-image';
-import { memo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { memo, useEffect } from 'react';
+import { Pressable, StyleSheet } from 'react-native';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 
 import { cardBack, cardFace } from '@/assets';
+import { animationConfig } from '@/animations/animationConfig';
+import { scaleDuration } from '@/animations/motion';
+import { useMotionScale } from '@/animations/useReduceMotion';
 import type { Card as EngineCard } from '@/engine';
 import { colors, hitSize } from '@/theme';
 
@@ -29,6 +33,8 @@ function CardComponent({
   accessibilityLabel,
 }: Props) {
   const { t } = useTranslation();
+  const motionScale = useMotionScale();
+  const lift = useSharedValue(selected ? -animationConfig.hand.liftPx : 0);
   const source = faceDown || !card ? cardBack : cardFace(card);
   const label =
     accessibilityLabel ??
@@ -40,6 +46,18 @@ function CardComponent({
               ? t(`animals.${card.animal}`)
               : t(`specials.${card.special}`),
         }));
+
+  useEffect(() => {
+    const target = selected ? -animationConfig.hand.liftPx : 0;
+    lift.value = withTiming(target, {
+      duration: scaleDuration(animationConfig.hand.liftMs, motionScale),
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [lift, motionScale, selected]);
+
+  const liftStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: lift.value }],
+  }));
 
   return (
     <Pressable
@@ -53,9 +71,11 @@ function CardComponent({
         pressed && styles.pressed,
       ]}
     >
-      <View style={[styles.card, { width, height }, selected && styles.selected]}>
+      <Animated.View
+        style={[styles.card, { width, height }, selected && styles.selected, liftStyle]}
+      >
         <Image source={source} style={styles.image} contentFit="cover" />
-      </View>
+      </Animated.View>
     </Pressable>
   );
 }
@@ -76,7 +96,6 @@ const styles = StyleSheet.create({
   },
   selected: {
     borderColor: colors.ember,
-    transform: [{ translateY: -8 }],
   },
   image: {
     width: '100%',

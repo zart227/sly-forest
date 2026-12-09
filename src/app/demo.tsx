@@ -7,9 +7,12 @@ import { animationConfig } from '@/animations/animationConfig';
 import { overlaySize } from '@/animations/motion';
 import { effects, type SoundName } from '@/assets';
 import { Card } from '@/components/Card';
-import { CardEffect } from '@/components/effects/CardEffect';
+import { ClaimBubble } from '@/components/ClaimBubble';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { SpriteSheetPlayer } from '@/components/SpriteSheetPlayer';
+import { DealLayer } from '@/components/animations/DealLayer';
+import { PlaceLayer } from '@/components/animations/PlaceLayer';
+import { CardEffect } from '@/components/effects/CardEffect';
 import type { Card as EngineCard } from '@/engine';
 import { haptic, playSound } from '@/services/feedback';
 import { useSettings } from '@/store/settingsStore';
@@ -111,6 +114,16 @@ const items: readonly DemoItem[] = [
   },
 ];
 
+const motionKeys = ['deal', 'fan', 'place', 'claim'] as const;
+type MotionKey = (typeof motionKeys)[number];
+
+const motionSounds: Record<MotionKey, SoundName> = {
+  deal: 'deal',
+  fan: 'flip',
+  place: 'place',
+  claim: 'turn',
+};
+
 const demoCard: EngineCard = { id: 'demo', kind: 'animal', animal: 'fox' };
 
 export default function DemoScreen() {
@@ -118,12 +131,14 @@ export default function DemoScreen() {
   const { width } = useWindowDimensions();
   const settings = useSettings();
   const [activeKey, setActiveKey] = useState(items[0]?.key ?? 'glow');
-  const [playKey, setPlayKey] = useState(0);
+  const [motion, setMotion] = useState<MotionKey | null>(null);
+  const [run, setRun] = useState(0);
+  const [stage, setStage] = useState({ width: 0, height: 0 });
   const active = useMemo(() => items.find((item) => item.key === activeKey) ?? items[0], [activeKey]);
   const burstSize = Math.min(240, width - 96);
   const cardSlot = overlaySize(180);
 
-  const preview = useMemo(() => {
+  const spritePreview = useMemo(() => {
     if (!active) {
       return null;
     }
@@ -136,7 +151,7 @@ export default function DemoScreen() {
             cardHeight={180}
             duration={active.duration}
             loop={active.loop}
-            playKey={playKey}
+            playKey={run}
           />
         </View>
       );
@@ -147,23 +162,83 @@ export default function DemoScreen() {
         size={burstSize}
         duration={active.duration}
         loop={active.loop}
-        playKey={playKey}
+        playKey={run}
       />
     );
-  }, [active, burstSize, cardSlot, playKey]);
+  }, [active, burstSize, cardSlot, run]);
+
+  const motionPreview = useMemo(() => {
+    if (!motion || stage.width === 0) {
+      return null;
+    }
+    const { width: stageWidth, height: stageHeight } = stage;
+    if (motion === 'deal') {
+      return (
+        <DealLayer
+          key={`deal-${run}`}
+          from={{ x: stageWidth / 2, y: stageHeight / 2 }}
+          targets={[
+            { x: stageWidth * 0.2, y: stageHeight * 0.2 },
+            { x: stageWidth * 0.8, y: stageHeight * 0.2 },
+            { x: stageWidth * 0.5, y: stageHeight * 0.85 },
+          ]}
+          cardWidth={56}
+          cardHeight={84}
+        />
+      );
+    }
+    if (motion === 'place') {
+      return (
+        <PlaceLayer
+          key={`place-${run}`}
+          from={{ x: stageWidth / 2, y: stageHeight * 0.85 }}
+          to={{ x: stageWidth / 2, y: stageHeight * 0.35 }}
+          count={3}
+          cardWidth={56}
+          cardHeight={84}
+        />
+      );
+    }
+    if (motion === 'claim') {
+      return <ClaimBubble key={`claim-${run}`} animal="fox" count={2} />;
+    }
+    return <Card key="fan" card={demoCard} selected={run % 2 === 1} width={120} height={180} />;
+  }, [motion, run, stage]);
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       <Text style={styles.title}>{t('demo.title')}</Text>
-      <View style={styles.stage}>{preview}</View>
+      <View
+        style={styles.stage}
+        onLayout={(event) =>
+          setStage({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })
+        }
+      >
+        {motion ? motionPreview : spritePreview}
+      </View>
+      <View style={styles.grid}>
+        {motionKeys.map((key) => (
+          <PrimaryButton
+            key={key}
+            label={t(`demo.${key}`)}
+            onPress={() => {
+              setMotion(key);
+              setRun((value) => value + 1);
+              playSound(motionSounds[key], settings);
+              haptic('light', settings);
+            }}
+          />
+        ))}
+      </View>
       <View style={styles.grid}>
         {items.map((item) => (
           <PrimaryButton
             key={item.key}
             label={t(`demo.${item.key}`)}
             onPress={() => {
+              setMotion(null);
               setActiveKey(item.key);
-              setPlayKey((value) => value + 1);
+              setRun((value) => value + 1);
               playSound(item.sound, settings);
               if (item.haptic) {
                 haptic(item.haptic, settings);

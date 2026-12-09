@@ -1,7 +1,9 @@
-import { memo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { memo, useEffect } from 'react';
+import { StyleSheet, Text } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 
+import { animationConfig } from '@/animations/animationConfig';
 import type { Animal } from '@/engine';
 import { colors } from '@/theme';
 
@@ -12,13 +14,29 @@ type Props = {
 
 function ClaimBubbleComponent({ animal, count }: Props) {
   const { t } = useTranslation();
+  const pop = useSharedValue(0);
+
+  useEffect(() => {
+    if (!animal || count <= 0) {
+      return;
+    }
+    pop.value = 0;
+    pop.value = withSpring(1, animationConfig.claim.spring);
+  }, [animal, count, pop]);
+
+  const popStyle = useAnimatedStyle(() => ({
+    opacity: pop.value,
+    transform: [{ scale: 0.8 + pop.value * 0.2 }],
+  }));
+
   if (!animal || count <= 0) {
     return null;
   }
+
   return (
-    <View style={styles.bubble}>
+    <Animated.View style={[styles.bubble, popStyle]}>
       <Text style={styles.text}>{t('table.said', { count, animal: t(`animals.${animal}`) })}</Text>
-    </View>
+    </Animated.View>
   );
 }
 

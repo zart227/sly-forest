@@ -2,7 +2,9 @@ import { memo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
+import { animationConfig } from '@/animations/animationConfig';
 import { Card } from '@/components/Card';
+import { pileOffset } from '@/components/pileOffsets';
 import type { PilePlay } from '@/engine';
 
 type Props = {
@@ -23,23 +25,30 @@ function PileComponent({ pile, width, height }: Props) {
       {flat.length === 0 ? (
         <View style={[styles.empty, { width, height }]} />
       ) : (
-        flat.map((card, index) => (
-          <View
-            key={card.id}
-            style={[
-              styles.card,
-              {
-                transform: [
-                  { translateX: ((index % 5) - 2) * 3 },
-                  { translateY: Math.floor(index / 5) * -2 },
-                  { rotate: `${((index * 17) % 21) - 10}deg` },
-                ],
-              },
-            ]}
-          >
-            <Card card={card} faceDown width={width} height={height} />
-          </View>
-        ))
+        flat.map((card) => {
+          const offset = pileOffset(
+            card.id,
+            animationConfig.place.pileShiftPx,
+            animationConfig.place.pileTiltDeg,
+          );
+          return (
+            <View
+              key={card.id}
+              style={[
+                styles.card,
+                {
+                  transform: [
+                    { translateX: offset.x },
+                    { translateY: offset.y },
+                    { rotate: `${offset.rotateDeg}deg` },
+                  ],
+                },
+              ]}
+            >
+              <Card card={card} faceDown width={width} height={height} />
+            </View>
+          );
+        })
       )}
     </View>
   );
