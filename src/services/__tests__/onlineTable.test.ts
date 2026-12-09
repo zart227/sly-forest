@@ -1,7 +1,9 @@
 import type { PublicSeat } from '@/online/types';
 import {
+  formatReconnectCountdown,
   isFatalRoomError,
   readReplacedSeen,
+  reconnectSeatLabel,
   rememberReplaced,
   seatTitle,
   unseenReplacedSeats,
@@ -21,16 +23,54 @@ function seat(
   return {
     presence: 'online',
     cardCount: 3,
+    reconnectUntil: null,
     ...patch,
   };
 }
 
 describe('online table labels and records', () => {
-  it('translates an original bot from its slot and keeps a replaced name', () => {
-    expect(seatTitle(seat({ slot: 2, name: 'Bot 2', isBot: true, replaced: false }), 'Бот 2')).toBe('Бот 2');
+  it('marks replaced humans and original bots with a permanent bot label', () => {
+    expect(seatTitle(seat({ slot: 2, name: '', isBot: true, replaced: false }), 'Бот 2', 'бот')).toBe(
+      'Бот 2 (бот)',
+    );
+    expect(seatTitle(seat({ slot: 2, name: 'Bot 2', isBot: true, replaced: false }), 'Бот 2', 'бот')).toBe(
+      'Бот 2 (бот)',
+    );
     expect(
-      seatTitle(seat({ slot: 1, name: 'Ann', isBot: true, replaced: true, presence: 'replaced' }), 'Бот 1'),
-    ).toBe('Ann ●');
+      seatTitle(
+        seat({ slot: 1, name: 'Ann', isBot: true, replaced: true, presence: 'replaced' }),
+        'Бот 1',
+        'бот',
+      ),
+    ).toBe('Ann (бот)');
+    expect(seatTitle(seat({ slot: 0, name: 'Bo', isBot: false, replaced: false }), 'Бот 0', 'бот')).toBe(
+      'Bo',
+    );
+  });
+
+  it('formats a reconnect countdown and shows it only while reconnecting', () => {
+    const until = 75_000;
+    expect(formatReconnectCountdown(until, 0)).toBe('1:15');
+    expect(formatReconnectCountdown(until, 60_000)).toBe('0:15');
+    expect(formatReconnectCountdown(until, 74_001)).toBe('0:01');
+    expect(formatReconnectCountdown(until, 75_000)).toBe('0:00');
+    expect(formatReconnectCountdown(until, 90_000)).toBe('0:00');
+    expect(formatReconnectCountdown(null, 0)).toBeNull();
+    const waiting = seat({
+      slot: 0,
+      name: 'Ann',
+      isBot: false,
+      replaced: false,
+      presence: 'reconnecting',
+      reconnectUntil: until,
+    });
+    expect(reconnectSeatLabel(waiting, 'Ann', 'Reconnecting', 60_000)).toBe('Ann · Reconnecting 0:15');
+    expect(reconnectSeatLabel({ ...waiting, reconnectUntil: null }, 'Ann', 'Reconnecting', 0)).toBe(
+      'Ann · Reconnecting',
+    );
+    expect(
+      reconnectSeatLabel({ ...waiting, presence: 'online', reconnectUntil: null }, 'Ann', 'Reconnecting', 0),
+    ).toBe('Ann');
   });
 
   it('remembers a replaced seat once on this device', () => {
@@ -49,6 +89,9 @@ describe('online table labels and records', () => {
     expect(isFatalRoomError('room.closed')).toBe(true);
     expect(isFatalRoomError('room.kicked')).toBe(true);
     expect(isFatalRoomError('room.seatGone')).toBe(true);
+    expect(isFatalRoomError('room.seatGone', 'lobby')).toBe(true);
+    expect(isFatalRoomError('room.seatGone', 'playing')).toBe(false);
+    expect(isFatalRoomError('room.kicked', 'playing')).toBe(true);
   });
 
   it('records one finished online game and a win only when asked', () => {

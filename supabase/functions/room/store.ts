@@ -15,6 +15,7 @@ export type LockedRoom = {
   readonly fresh: RoomRecord;
   write(basis: RoomRecord, next: RoomRecord): Promise<WriteResult>;
   remove(): Promise<void>;
+  touchBotStep(at: number): Promise<void>;
 };
 
 function denoEnv(name: string): string | undefined {
@@ -218,6 +219,7 @@ function mapRoom(value: unknown): RoomRecord {
     seats: readSeats(value.seats),
     createdAt: readMillis(value.created_at),
     finishedAt: readNullableMillis(value.finished_at),
+    botStepAt: readNullableMillis(value.bot_step_at),
   };
 }
 
@@ -252,7 +254,7 @@ async function insertRoomRow(db: postgres.TransactionSql, room: RoomRecord): Pro
   await db`
     insert into private.rooms (
       id, code, password_hash, status, host_user_id, special_cards,
-      failed_attempts, locked_until, version, sealed, created_at, finished_at
+      failed_attempts, locked_until, version, sealed, created_at, finished_at, bot_step_at
     ) values (
       ${room.id},
       ${room.code},
@@ -265,7 +267,8 @@ async function insertRoomRow(db: postgres.TransactionSql, room: RoomRecord): Pro
       ${room.version},
       ${room.sealed},
       ${toDate(room.createdAt)},
-      ${toNullableDate(room.finishedAt)}
+      ${toNullableDate(room.finishedAt)},
+      ${toNullableDate(room.botStepAt)}
     )
   `;
 }
@@ -417,6 +420,7 @@ export class RoomStore {
             fresh,
             write: (basis, next) => this.writeLocked(tx, basis, next),
             remove: () => this.deleteLocked(tx, fresh.id),
+            touchBotStep: (at) => this.touchBotStepLocked(tx, fresh.id, at),
           };
           const result = await run(locked);
           return { found: true as const, value: result };
@@ -474,6 +478,7 @@ export class RoomStore {
         r.sealed,
         r.created_at,
         r.finished_at,
+        r.bot_step_at,
         coalesce((
           select json_agg(
             json_build_object(
@@ -519,7 +524,8 @@ export class RoomStore {
         version = ${next.version},
         sealed = ${next.sealed},
         created_at = ${toDate(next.createdAt)},
-        finished_at = ${toNullableDate(next.finishedAt)}
+        finished_at = ${toNullableDate(next.finishedAt)},
+        bot_step_at = ${toNullableDate(next.botStepAt)}
       where id = ${basis.id} and version = ${basis.version}
       returning id
     `;
@@ -532,6 +538,14 @@ export class RoomStore {
 
   private async deleteLocked(tx: postgres.TransactionSql, id: string): Promise<void> {
     await tx`delete from private.rooms where id = ${id}`;
+  }
+
+  private async touchBotStepLocked(tx: postgres.TransactionSql, id: string, at: number): Promise<void> {
+    await tx`
+      update private.rooms
+      set bot_step_at = ${toDate(at)}
+      where id = ${id}
+    `;
   }
 
   async broadcast(roomId: string, version: number): Promise<void> {
@@ -567,6 +581,7 @@ export class RoomStore {
         r.sealed,
         r.created_at,
         r.finished_at,
+        r.bot_step_at,
         coalesce((
           select json_agg(
             json_build_object(

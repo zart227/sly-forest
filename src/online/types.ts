@@ -16,6 +16,7 @@ export const ROOM_ERROR_CODES = [
   'room.badKey',
   'room.conflict',
   'room.badRequest',
+  'room.offline',
 ] as const;
 
 export type RoomErrorCode = (typeof ROOM_ERROR_CODES)[number];
@@ -47,6 +48,7 @@ export type RoomRecord = {
   readonly seats: readonly Seat[];
   readonly createdAt: number;
   readonly finishedAt: number | null;
+  readonly botStepAt: number | null;
 };
 
 export type PublicSeat = {
@@ -56,6 +58,7 @@ export type PublicSeat = {
   readonly presence: Presence;
   readonly replaced: boolean;
   readonly cardCount: number;
+  readonly reconnectUntil: number | null;
 };
 
 export type PrivateView = {

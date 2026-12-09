@@ -148,10 +148,18 @@
     "leaveConfirm": "Leave this room?",
     "leaveBot": "If you leave, a bot will take your seat",
     "botName": "Bot {{n}}",
+    "botMark": "bot",
+    "youReplaced": "A bot took your seat",
     "replaced": "{{name}} left and a bot took the seat",
     "reconnecting": "Reconnecting",
     "waiting": "Waiting for {{name}}",
     "youAreHost": "You are the host",
+    "offline": "No connection",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "share": "Share invite",
+    "passwordLost": "Password is only on the device that created the room",
+    "shareMessage": "Sly Forest room {{code}}. Password: {{password}}",
     "room": {
       "denied": "Wrong password or no access",
       "locked": "This room is temporarily locked",
@@ -164,7 +172,8 @@
       "abandoned": "The match was abandoned",
       "badKey": "The match could not be opened",
       "conflict": "Someone moved first",
-      "badRequest": "Check the name, code, and password"
+      "badRequest": "Check the name, code, and password",
+      "offline": "No connection"
     }
   },
   "errors": {

@@ -1,4 +1,16 @@
-import { addBot, createRoom, joinRoom, kickSeat, removeBot, startMatch, takeCode } from '../room';
+import { openState } from '../crypto';
+import { GRACE_MS, STALE_MS } from '../constants';
+import {
+  addBot,
+  createRoom,
+  heartbeat,
+  joinRoom,
+  kickSeat,
+  leaveRoom,
+  removeBot,
+  startMatch,
+  takeCode,
+} from '../room';
 import type { RoomRecord } from '../types';
 
 const now = 1_000_000;
@@ -185,6 +197,205 @@ describe('lobby', () => {
   });
 });
 
+describe('lobby version', () => {
+  it('stays at 0 when the room is created', async () => {
+    const room = await hostRoom();
+    expect(room.version).toBe(0);
+  });
+
+  it('increments version when a guest joins the lobby', async () => {
+    const room = await hostRoom();
+    const joined = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'forest', now, ...fast });
+    expect(joined.ok).toBe(true);
+    if (joined.ok) {
+      expect(joined.room.version).toBe(room.version + 1);
+      expect(joined.view.version).toBe(room.version + 1);
+    }
+  });
+
+  it('increments version when a wrong password is persisted', async () => {
+    const room = await hostRoom();
+    const failed = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'nope', now, ...fast });
+    expect(failed.ok).toBe(false);
+    if (!failed.ok && failed.room) {
+      expect(failed.room.failedAttempts).toBe(1);
+      expect(failed.room.version).toBe(room.version + 1);
+    }
+  });
+
+  it('increments version when the host adds a bot', async () => {
+    const room = await hostRoom();
+    const added = await addBot(room, { actorUserId: 'host', level: 'easy', now });
+    expect(added.ok).toBe(true);
+    if (added.ok) {
+      expect(added.room.version).toBe(room.version + 1);
+    }
+  });
+
+  it('increments version when the host removes a bot', async () => {
+    const room = await hostRoom();
+    const added = await addBot(room, { actorUserId: 'host', level: 'easy', now });
+    if (!added.ok) {
+      throw new Error('bot');
+    }
+    const removed = await removeBot(added.room, { actorUserId: 'host', slot: 1, now });
+    expect(removed.ok).toBe(true);
+    if (removed.ok) {
+      expect(removed.room.version).toBe(added.room.version + 1);
+    }
+  });
+
+  it('increments version when the host kicks a guest', async () => {
+    const room = await hostRoom();
+    const joined = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'forest', now, ...fast });
+    if (!joined.ok) {
+      throw new Error('join');
+    }
+    const kicked = await kickSeat(joined.room, { actorUserId: 'host', slot: 1, now });
+    expect(kicked.ok).toBe(true);
+    if (kicked.ok) {
+      expect(kicked.room.version).toBe(joined.room.version + 1);
+    }
+  });
+
+  it('increments version when a lobby heartbeat touches a seat', async () => {
+    const room = await hostRoom();
+    const beat = await heartbeat(room, { actorUserId: 'host', key: 'dummy', now: now + 1_000 });
+    expect(beat.ok).toBe(true);
+    if (beat.ok) {
+      expect(beat.room.seats[0]?.lastSeenAt).toBe(now + 1_000);
+      expect(beat.room.version).toBe(room.version + 1);
+    }
+  });
+
+  it('increments version when the host grace deadline closes the lobby', async () => {
+    const room = await hostRoom();
+    const closed = await heartbeat(room, {
+      actorUserId: 'host',
+      key: 'dummy',
+      now: now + STALE_MS + GRACE_MS,
+    });
+    expect(closed.ok).toBe(false);
+    if (!closed.ok) {
+      expect(closed.error).toBe('room.closed');
+      expect(closed.room?.status).toBe('closed');
+      expect(closed.room?.version).toBe(room.version + 1);
+    }
+  });
+
+  it('increments version when a guest leaves the lobby', async () => {
+    const room = await hostRoom();
+    const joined = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'forest', now, ...fast });
+    if (!joined.ok) {
+      throw new Error('join');
+    }
+    const left = await leaveRoom(joined.room, { actorUserId: 'guest', key: 'dummy', now });
+    expect(left.ok).toBe(true);
+    if (left.ok) {
+      expect(left.room.seats).toHaveLength(1);
+      expect(left.room.version).toBe(joined.room.version + 1);
+    }
+  });
+
+  it('increments version when the host leaves and closes the lobby', async () => {
+    const room = await hostRoom();
+    const left = await leaveRoom(room, { actorUserId: 'host', key: 'dummy', now });
+    expect(left.ok).toBe(true);
+    if (left.ok) {
+      expect(left.room.status).toBe('closed');
+      expect(left.deleteRoom).toBe(true);
+      expect(left.room.version).toBe(room.version + 1);
+    }
+  });
+
+  it('increments version when the host starts the match', async () => {
+    const room = await hostRoom();
+    const added = await addBot(room, { actorUserId: 'host', level: 'easy', now });
+    if (!added.ok) {
+      throw new Error('bot');
+    }
+    const basis: RoomRecord = { ...added.room, version: added.room.version + 3 };
+    const created = await createRoom({
+      id: 'room-1',
+      code: '000111',
+      actorUserId: 'host',
+      name: 'Ann',
+      password: 'forest',
+      specialCards: false,
+      now,
+      ...fast,
+    });
+    if (!created.ok || !created.key) {
+      throw new Error('key');
+    }
+    const started = await startMatch(basis, { actorUserId: 'host', key: created.key, seed: 3, now });
+    expect(started.ok).toBe(true);
+    if (started.ok && started.room.sealed) {
+      expect(started.room.version).toBe(basis.version + 1);
+      const opened = await openState(started.room.sealed, created.key, started.room.id, started.room.version);
+      expect(opened).not.toBeNull();
+    }
+  });
+
+  it('does not bump version on a lobby heartbeat that changes nothing', async () => {
+    const room = await hostRoom();
+    const beat = await heartbeat(room, { actorUserId: 'host', key: 'dummy', now });
+    expect(beat.ok).toBe(true);
+    if (beat.ok) {
+      expect(beat.room.version).toBe(room.version);
+      expect(beat.room.seats[0]?.lastSeenAt).toBe(now);
+    }
+  });
+
+  it('does not bump version when a locked lobby rejects the password', async () => {
+    let room = await hostRoom();
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const failed = await joinRoom(room, {
+        actorUserId: 'guest',
+        name: 'Bo',
+        password: 'nope',
+        now: now + attempt,
+        ...fast,
+      });
+      expect(failed.ok).toBe(false);
+      if (!failed.ok && failed.room) {
+        room = failed.room;
+      }
+    }
+    const locked = await joinRoom(room, {
+      actorUserId: 'guest',
+      name: 'Bo',
+      password: 'forest',
+      now: now + 5,
+      ...fast,
+    });
+    expect(locked.ok).toBe(false);
+    if (!locked.ok) {
+      expect(locked.error).toBe('room.locked');
+      expect(locked.room?.version).toBe(room.version);
+    }
+  });
+
+  it('does not bump version when the same guest rejoins without a lobby change', async () => {
+    const room = await hostRoom();
+    const joined = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'forest', now, ...fast });
+    if (!joined.ok) {
+      throw new Error('join');
+    }
+    const again = await joinRoom(joined.room, {
+      actorUserId: 'guest',
+      name: 'Bo',
+      password: 'forest',
+      now,
+      ...fast,
+    });
+    expect(again.ok).toBe(true);
+    if (again.ok) {
+      expect(again.room.version).toBe(joined.room.version);
+    }
+  });
+});
+
 describe('takeCode', () => {
   it('frees a lobby that has been idle for an hour', () => {
     const idle: RoomRecord = {
@@ -200,6 +411,7 @@ describe('takeCode', () => {
       sealed: null,
       createdAt: 0,
       finishedAt: null,
+      botStepAt: null,
       seats: [
         {
           slot: 0,

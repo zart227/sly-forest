@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { CODE_LENGTH, NAME_MAX, PASSWORD_MAX } from '@/online/constants';
 import { callRoom } from '@/services/onlineApi';
+import { setLobbyPassword } from '@/services/onlineLobbyMemory';
 import { colors, hitSize } from '@/theme';
 
 function errorText(code: string, translate: (key: string) => string): string {
@@ -16,9 +17,11 @@ export default function OnlineScreen() {
   const { t } = useTranslation();
   const [createName, setCreateName] = useState('');
   const [createPassword, setCreatePassword] = useState('');
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
   const [specialCards, setSpecialCards] = useState(false);
   const [code, setCode] = useState('');
   const [joinPassword, setJoinPassword] = useState('');
+  const [showJoinPassword, setShowJoinPassword] = useState(false);
   const [joinName, setJoinName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -37,7 +40,8 @@ export default function OnlineScreen() {
         specialCards,
       });
       if (result.ok) {
-        router.replace({ pathname: '/lobby', params: { password: createPassword } });
+        setLobbyPassword(result.view.roomId, createPassword);
+        router.replace('/lobby');
         return;
       }
       setError(result.error);
@@ -60,7 +64,8 @@ export default function OnlineScreen() {
         name: joinName.trim(),
       });
       if (result.ok) {
-        router.replace({ pathname: '/lobby', params: { password: joinPassword } });
+        setLobbyPassword(result.view.roomId, joinPassword);
+        router.replace('/lobby');
         return;
       }
       setError(result.error);
@@ -83,16 +88,28 @@ export default function OnlineScreen() {
         accessibilityLabel={t('online.name')}
       />
       <Text style={styles.label}>{t('online.password')}</Text>
-      <TextInput
-        value={createPassword}
-        onChangeText={setCreatePassword}
-        maxLength={PASSWORD_MAX}
-        secureTextEntry
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={styles.input}
-        accessibilityLabel={t('online.password')}
-      />
+      <View style={styles.passwordRow}>
+        <TextInput
+          value={createPassword}
+          onChangeText={setCreatePassword}
+          maxLength={PASSWORD_MAX}
+          secureTextEntry={!showCreatePassword}
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={[styles.input, styles.passwordInput]}
+          accessibilityLabel={t('online.password')}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={showCreatePassword ? t('online.hidePassword') : t('online.showPassword')}
+          onPress={() => setShowCreatePassword((value) => !value)}
+          style={styles.reveal}
+        >
+          <Text style={styles.revealText}>
+            {showCreatePassword ? t('online.hidePassword') : t('online.showPassword')}
+          </Text>
+        </Pressable>
+      </View>
       <Pressable
         accessibilityRole="switch"
         accessibilityState={{ checked: specialCards }}
@@ -116,16 +133,28 @@ export default function OnlineScreen() {
         accessibilityLabel={t('online.code')}
       />
       <Text style={styles.label}>{t('online.password')}</Text>
-      <TextInput
-        value={joinPassword}
-        onChangeText={setJoinPassword}
-        maxLength={PASSWORD_MAX}
-        secureTextEntry
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={styles.input}
-        accessibilityLabel={t('online.password')}
-      />
+      <View style={styles.passwordRow}>
+        <TextInput
+          value={joinPassword}
+          onChangeText={setJoinPassword}
+          maxLength={PASSWORD_MAX}
+          secureTextEntry={!showJoinPassword}
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={[styles.input, styles.passwordInput]}
+          accessibilityLabel={t('online.password')}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={showJoinPassword ? t('online.hidePassword') : t('online.showPassword')}
+          onPress={() => setShowJoinPassword((value) => !value)}
+          style={styles.reveal}
+        >
+          <Text style={styles.revealText}>
+            {showJoinPassword ? t('online.hidePassword') : t('online.showPassword')}
+          </Text>
+        </Pressable>
+      </View>
       <Text style={styles.label}>{t('online.name')}</Text>
       <TextInput
         value={joinName}
@@ -168,6 +197,21 @@ const styles = StyleSheet.create({
     backgroundColor: colors.cream,
     color: colors.ink,
     paddingHorizontal: 12,
+  },
+  passwordRow: {
+    gap: 8,
+  },
+  passwordInput: {
+    flexGrow: 1,
+  },
+  reveal: {
+    minHeight: hitSize,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  revealText: {
+    color: colors.cream,
+    fontWeight: '600',
   },
   chip: {
     minHeight: hitSize,

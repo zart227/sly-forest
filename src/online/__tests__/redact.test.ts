@@ -22,6 +22,7 @@ function lobbyRoom(): RoomRecord {
     sealed: null,
     createdAt: 0,
     finishedAt: null,
+    botStepAt: null,
     seats: [
       {
         slot: 0,
@@ -63,6 +64,7 @@ function roomFor(state: ReturnType<typeof createGame>): RoomRecord {
     sealed: 'cipher',
     createdAt: 0,
     finishedAt: null,
+    botStepAt: null,
     seats: state.players.map((player, slot) => ({
       slot,
       userId: slot === 0 ? 'ann' : null,
@@ -251,5 +253,44 @@ describe('toPrivateView', () => {
       },
     ]);
     assertCardIdsAbsentFromView(view, [hidden.id]);
+  });
+
+  it('publishes reconnectUntil only while reconnecting and still hides ids', () => {
+    const room = lobbyRoom();
+    const ann = room.seats[0];
+    const bo = room.seats[1];
+    if (!ann || !bo) {
+      throw new Error('seats');
+    }
+    const until = 1_700_000_000_000;
+    const view = toPrivateView(
+      {
+        ...room,
+        passwordHash: 'secret-hash',
+        seats: [
+          {
+            ...ann,
+            userId: 'user-ann',
+            presence: 'reconnecting',
+            reconnectUntil: until,
+          },
+          {
+            ...bo,
+            userId: 'user-bob',
+            presence: 'online',
+            reconnectUntil: until,
+          },
+        ],
+      },
+      null,
+      'user-ann',
+    );
+    expect(view.seats[0]).toMatchObject({ presence: 'reconnecting', reconnectUntil: until });
+    expect(view.seats[1]).toMatchObject({ presence: 'online', reconnectUntil: null });
+    expect(view.seats[0]).not.toHaveProperty('userId');
+    const json = JSON.stringify(view);
+    expect(json).not.toContain('user-ann');
+    expect(json).not.toContain('user-bob');
+    expect(json).not.toContain('secret-hash');
   });
 });

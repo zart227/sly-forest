@@ -1,6 +1,6 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { PrimaryButton } from '@/components/PrimaryButton';
@@ -13,20 +13,16 @@ import {
   clearRoomSession,
   isFatalRoomError,
   peekView,
+  reconnectSeatLabel,
   seatTitle,
+  useNowWhile,
   useRoomConnection,
 } from '@/services/onlineApi';
+import { clearLobbyPassword, getLobbyPassword } from '@/services/onlineLobbyMemory';
 import { readValue, storageKeys } from '@/services/storage';
 import { colors, hitSize } from '@/theme';
 
 const levels: BotLevel[] = ['easy', 'medium', 'hard'];
-
-function oneParam(value: string | string[] | undefined): string {
-  if (Array.isArray(value)) {
-    return value[0] ?? '';
-  }
-  return value ?? '';
-}
 
 function errorText(code: string, translate: (key: string) => string): string {
   return code.startsWith('room.') ? translate(`online.${code}`) : translate(`errors.${code}`);
@@ -34,22 +30,30 @@ function errorText(code: string, translate: (key: string) => string): string {
 
 export default function LobbyScreen() {
   const { t } = useTranslation();
-  const params = useLocalSearchParams<{ password?: string | string[] }>();
-  const password = oneParam(params.password);
   const [view, setView] = useState<PrivateView | null>(() => peekView());
   const [level, setLevel] = useState<BotLevel>('easy');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const busyRef = useRef(false);
   const roomId = view?.roomId ?? readValue(storageKeys.roomId) ?? null;
+  const password = getLobbyPassword(roomId);
+  const reconnecting = view?.seats.some((seat) => seat.presence === 'reconnecting') ?? false;
+  const now = useNowWhile(reconnecting);
 
   function adopt(next: PrivateView): void {
     setView((current) => adoptView(current, next));
   }
 
   function fail(code: string): void {
-    if (isFatalRoomError(code)) {
+    const status = view?.status ?? peekView()?.status ?? null;
+    if (code === 'room.seatGone' && status === 'playing') {
+      router.replace('/online-table');
+      return;
+    }
+    if (isFatalRoomError(code, status)) {
+      clearLobbyPassword();
       clearRoomSession();
       router.replace('/mode');
       return;
@@ -57,7 +61,14 @@ export default function LobbyScreen() {
     setError(code);
   }
 
-  useRoomConnection(roomId, adopt, fail);
+  useRoomConnection(
+    roomId,
+    (next) => {
+      adopt(next);
+      setError((current) => (current === 'room.offline' ? null : current));
+    },
+    fail,
+  );
 
   useEffect(() => {
     const storedId = readValue(storageKeys.roomId);
@@ -91,8 +102,8 @@ export default function LobbyScreen() {
   }, [starting, view?.status]);
 
   function seatName(seat: PublicSeat): string {
-    const title = seatTitle(seat, t('online.botName', { n: seat.slot }));
-    return seat.presence === 'reconnecting' ? `${title} · ${t('online.reconnecting')}` : title;
+    const title = seatTitle(seat, t('online.botName', { n: seat.slot }), t('online.botMark'));
+    return reconnectSeatLabel(seat, title, t('online.reconnecting'), now);
   }
 
   async function changeRoom(
@@ -151,8 +162,18 @@ export default function LobbyScreen() {
     }
   }
 
+  async function shareInvite(): Promise<void> {
+    if (!view || !password) {
+      return;
+    }
+    await Share.share({
+      message: t('online.shareMessage', { code: view.code, password }),
+    });
+  }
+
   function leave(): void {
     if (!view) {
+      clearLobbyPassword();
       clearRoomSession();
       router.replace('/mode');
       return;
@@ -166,6 +187,7 @@ export default function LobbyScreen() {
           void (async () => {
             const result = await callRoom('leave', { roomId: view.roomId });
             if (result.ok || isFatalRoomError(result.error)) {
+              clearLobbyPassword();
               clearRoomSession();
               router.replace('/mode');
               return;
@@ -178,10 +200,12 @@ export default function LobbyScreen() {
   }
 
   const seats = [...(view?.seats ?? [])].sort((a, b) => a.slot - b.slot);
+  const offline = error === 'room.offline';
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       <Text style={styles.title}>{t('online.lobby')}</Text>
+      {offline ? <Text style={styles.banner}>{t('online.offline')}</Text> : null}
       {view ? (
         <>
           <Text style={styles.code}>
@@ -190,9 +214,26 @@ export default function LobbyScreen() {
           {view.youAreHost ? (
             <>
               <Text style={styles.host}>{t('online.youAreHost')}</Text>
-              <Text style={styles.host}>
-                {t('online.password')}: {password}
-              </Text>
+              {password ? (
+                <>
+                  <Text style={styles.host}>
+                    {t('online.password')}: {showPassword ? password : '••••••••'}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={showPassword ? t('online.hidePassword') : t('online.showPassword')}
+                    onPress={() => setShowPassword((value) => !value)}
+                    style={styles.reveal}
+                  >
+                    <Text style={styles.revealText}>
+                      {showPassword ? t('online.hidePassword') : t('online.showPassword')}
+                    </Text>
+                  </Pressable>
+                  <PrimaryButton label={t('online.share')} onPress={() => void shareInvite()} />
+                </>
+              ) : (
+                <Text style={styles.host}>{t('online.passwordLost')}</Text>
+              )}
             </>
           ) : null}
           {seats.map((seat) => (
@@ -244,7 +285,7 @@ export default function LobbyScreen() {
           ) : null}
         </>
       ) : null}
-      {error ? <Text style={styles.error}>{errorText(error, t)}</Text> : null}
+      {error && !offline ? <Text style={styles.error}>{errorText(error, t)}</Text> : null}
       <PrimaryButton label={t('online.leave')} onPress={leave} />
     </ScrollView>
   );
@@ -269,6 +310,18 @@ const styles = StyleSheet.create({
   },
   host: {
     color: colors.moss,
+  },
+  banner: {
+    color: colors.danger,
+    fontWeight: '700',
+  },
+  reveal: {
+    minHeight: hitSize,
+    justifyContent: 'center',
+  },
+  revealText: {
+    color: colors.cream,
+    fontWeight: '600',
   },
   seat: {
     gap: 8,

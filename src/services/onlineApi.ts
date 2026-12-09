@@ -1,13 +1,17 @@
 import {
   createClient,
+  FunctionsFetchError,
   FunctionsHttpError,
   FunctionsRelayError,
   type SupabaseClient,
 } from '@supabase/supabase-js';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 
 import { HEARTBEAT_MS } from '@/online/constants';
 import type { PrivateView, PublicSeat, RoomStatus } from '@/online/types';
+import { clearLobbyPassword } from '@/services/onlineLobbyMemory';
+import { readSecure, removeSecure, writeSecure } from '@/services/secureStorage';
 import { readValue, removeValue, storageKeys, writeValue } from '@/services/storage';
 
 export type RoomOp =
@@ -93,6 +97,27 @@ async function readErrorBody(error: unknown): Promise<unknown> {
   return context ?? null;
 }
 
+export function mapInvokeError(error: unknown): string {
+  if (error instanceof FunctionsFetchError) {
+    return 'room.offline';
+  }
+  if (error instanceof TypeError) {
+    return 'room.offline';
+  }
+  if (error instanceof Error) {
+    const message = error.message.toLowerCase();
+    if (
+      message.includes('network') ||
+      message.includes('fetch') ||
+      message.includes('offline') ||
+      message.includes('internet')
+    ) {
+      return 'room.offline';
+    }
+  }
+  return 'room.badRequest';
+}
+
 function getClient(): SupabaseClient | null {
   if (client) {
     return client;
@@ -105,11 +130,13 @@ function getClient(): SupabaseClient | null {
   client = createClient(url, key, {
     auth: {
       storage: {
-        getItem: (storageKey) => readValue(storageKey) ?? null,
-        setItem: (storageKey, value) => {
-          writeValue(storageKey, value);
+        getItem: async (storageKey) => (await readRoomSecret(storageKey)) ?? null,
+        setItem: async (storageKey, value) => {
+          await writeSecure(storageKey, value);
+          removeValue(storageKey);
         },
-        removeItem: (storageKey) => {
+        removeItem: async (storageKey) => {
+          await removeSecure(storageKey);
           removeValue(storageKey);
         },
       },
@@ -119,6 +146,21 @@ function getClient(): SupabaseClient | null {
     },
   });
   return client;
+}
+
+/** Prefer SecureStore; one-shot move from legacy MMKV when present. */
+export async function readRoomSecret(key: string): Promise<string | undefined> {
+  const secure = await readSecure(key);
+  if (secure !== undefined) {
+    return secure;
+  }
+  const legacy = readValue(key);
+  if (legacy === undefined) {
+    return undefined;
+  }
+  await writeSecure(key, legacy);
+  removeValue(key);
+  return legacy;
 }
 
 function ensureSession(supabase: SupabaseClient): Promise<void> {
@@ -142,12 +184,13 @@ function ensureSession(supabase: SupabaseClient): Promise<void> {
   return sessionPromise;
 }
 
-function remember(result: RoomCallResult): RoomCallResult {
+async function remember(result: RoomCallResult): Promise<RoomCallResult> {
   if (result.ok) {
     latestView = result.view;
     writeValue(storageKeys.roomId, result.view.roomId);
     if (result.key) {
-      writeValue(storageKeys.roomKey, result.key);
+      await writeSecure(storageKeys.roomKey, result.key);
+      removeValue(storageKeys.roomKey);
     }
     return result;
   }
@@ -163,23 +206,70 @@ export function peekView(): PrivateView | null {
 
 export function clearRoomSession(): void {
   latestView = null;
+  clearLobbyPassword();
   removeValue(storageKeys.roomId);
   removeValue(storageKeys.roomKey);
+  void removeSecure(storageKeys.roomKey);
 }
 
-export function isFatalRoomError(error: string): boolean {
+export function isFatalRoomError(error: string, status?: RoomStatus | null): boolean {
+  if (error === 'room.seatGone' && status === 'playing') {
+    return false;
+  }
   return FATAL_ROOM_ERRORS.has(error);
 }
 
-/** Original bots are translated on the phone. A replaced human keeps their name, plus a bot mark. */
-export function seatTitle(seat: PublicSeat, botName: string): string {
+/**
+ * Original bots are translated on the phone (`botName`), including when the stored name is empty.
+ * A replaced human keeps their name. Both get a permanent `(botMark)`.
+ */
+export function seatTitle(seat: PublicSeat, botName: string, botMark: string): string {
   if (seat.replaced) {
-    return `${seat.name} ●`;
+    return `${seat.name} (${botMark})`;
   }
   if (seat.isBot) {
-    return botName;
+    return `${botName} (${botMark})`;
   }
   return seat.name;
+}
+
+/** Remaining time until replacement, as `m:ss`. Null when the seat has no deadline. */
+export function formatReconnectCountdown(reconnectUntil: number | null, now: number): string | null {
+  if (typeof reconnectUntil !== 'number') {
+    return null;
+  }
+  const secondsLeft = Math.max(0, Math.ceil((reconnectUntil - now) / 1000));
+  const minutes = Math.floor(secondsLeft / 60);
+  const seconds = secondsLeft % 60;
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+}
+
+export function reconnectSeatLabel(
+  seat: PublicSeat,
+  title: string,
+  reconnecting: string,
+  now: number,
+): string {
+  if (seat.presence !== 'reconnecting') {
+    return title;
+  }
+  const countdown = formatReconnectCountdown(seat.reconnectUntil, now);
+  return countdown === null ? `${title} · ${reconnecting}` : `${title} · ${reconnecting} ${countdown}`;
+}
+
+/** Ticks once a second while a seat is reconnecting so the countdown moves without a new server view. */
+export function useNowWhile(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) {
+      return undefined;
+    }
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [active]);
+  return now;
 }
 
 function readIdList(key: string): Set<string> {
@@ -236,16 +326,23 @@ export async function callRoom(op: RoomOp, body: Readonly<Record<string, unknown
     await ensureSession(supabase);
     const payload: Record<string, unknown> = { op, ...body };
     if (KEY_OPS.includes(op)) {
-      const key = readValue(storageKeys.roomKey);
+      const key = await readRoomSecret(storageKeys.roomKey);
       if (key) {
         payload.key = key;
       }
     }
     const invoked = await supabase.functions.invoke<unknown>('room', { body: payload });
+    if (invoked.error && !invoked.data) {
+      const fromBody = parseBody(await readErrorBody(invoked.error));
+      if (fromBody) {
+        return remember(fromBody);
+      }
+      return remember({ ok: false, error: mapInvokeError(invoked.error) });
+    }
     const parsed = parseBody(invoked.data) ?? parseBody(await readErrorBody(invoked.error));
     return remember(parsed ?? { ok: false, error: 'room.badRequest' });
-  } catch {
-    return { ok: false, error: 'room.badRequest' };
+  } catch (error) {
+    return { ok: false, error: mapInvokeError(error) };
   }
 }
 
@@ -325,10 +422,18 @@ export function useRoomConnection(
     const stopChannel = subscribeRoom(roomId, () => {
       void callRoom('view', { roomId }).then(apply);
     });
+    const onAppState = (state: AppStateStatus) => {
+      if (state === 'active') {
+        void callRoom('view', { roomId }).then(apply);
+        beat();
+      }
+    };
+    const appSub = AppState.addEventListener('change', onAppState);
     return () => {
       stopped = true;
       clearInterval(timer);
       stopChannel();
+      appSub.remove();
     };
   }, [roomId]);
 }

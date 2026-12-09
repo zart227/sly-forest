@@ -32,6 +32,7 @@ export function toPrivateView(room: RoomRecord, state: GameState | null, actorUs
       presence: seat.presence,
       replaced: seat.replaced,
       cardCount: state?.players.find((player) => player.id === seatPlayerId(seat.slot))?.hand.length ?? 0,
+      reconnectUntil: seat.presence === 'reconnecting' ? seat.reconnectUntil : null,
     })),
     currentSlot,
     claim: state?.claim ?? null,

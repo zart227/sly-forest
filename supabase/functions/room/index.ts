@@ -7,6 +7,7 @@ import {
   RESULT_RETAIN_MS,
   addBot,
   applyRoomAction,
+  canStartBotLoop,
   createRoom,
   heartbeat,
   joinRoom,
@@ -26,6 +27,7 @@ import {
   type RoomRecord,
   type RoomSuccess,
 } from '../../../src/online/index.ts';
+import { botStepNeedsBroadcast, shouldBroadcastBeforeBots } from '../../../src/online/botBroadcast.ts';
 import { RoomStore, type LockedRoom, type WriteResult } from './store.ts';
 
 type BotLevelName = 'easy' | 'medium' | 'hard';
@@ -452,7 +454,11 @@ async function runBots(roomId: string, key: string): Promise<void> {
         if (ctx.fresh.status !== 'playing') {
           return { stop: true as const, room: ctx.fresh };
         }
-        const outcome = await runBotStep(ctx.fresh, key, Date.now());
+        const stepNow = Date.now();
+        const played = await runBotStep(ctx.fresh, key, stepNow);
+        const outcome: RoomOutcome = played.ok
+          ? { ...played, room: { ...played.room, botStepAt: stepNow } }
+          : played;
         const written = await persistInLock(ctx, ctx.fresh, outcome);
         if (written === 'conflict') {
           lockLost();
@@ -474,8 +480,11 @@ async function runBots(roomId: string, key: string): Promise<void> {
         await store().broadcast(roomId, judged.value.version);
         return;
       }
-      if (!outcome.botPending) {
+      // Broadcast this persisted step before the next bot sleep, even if another bot is pending.
+      if (botStepNeedsBroadcast(outcome.botPending)) {
         await store().broadcast(outcome.room.id, outcome.room.version);
+      }
+      if (!outcome.botPending) {
         return;
       }
     }
@@ -497,9 +506,25 @@ async function runBots(roomId: string, key: string): Promise<void> {
   }
 }
 
-function scheduleBots(room: RoomRecord, key: string | null, botPending: boolean): void {
-  if (botPending && key) {
+async function scheduleBots(room: RoomRecord, key: string | null, botPending: boolean): Promise<void> {
+  if (!botPending || !key) {
+    return;
+  }
+  try {
+    const now = Date.now();
+    const judged = await store().withLock(room.id, async (ctx) => {
+      if (!canStartBotLoop(ctx.fresh.botStepAt, now, BOT_DELAY_MS)) {
+        return false;
+      }
+      await ctx.touchBotStep(now);
+      return true;
+    });
+    if (!judged.found || !judged.value) {
+      return;
+    }
     defer(runBots(room.id, key));
+  } catch (error) {
+    logError(error);
   }
 }
 
@@ -543,10 +568,12 @@ async function finish(
   }
 
   const view = (await personalView(outcome.room, actorUserId, loopKey)) ?? outcome.view;
-  if (outcome.botPending && loopKey) {
-    scheduleBots(outcome.room, loopKey, true);
-  } else {
+  // Broadcast the kept write before scheduling bots. A pending bot must not skip it.
+  if (shouldBroadcastBeforeBots(outcome.botPending)) {
     await broadcastIfChanged(before, outcome.room);
+  }
+  if (outcome.botPending && loopKey) {
+    await scheduleBots(outcome.room, loopKey, true);
   }
   return json(successBody(outcome, view));
 }
@@ -716,17 +743,17 @@ async function handleAction(
     return conflictFromWinner(operation.roomId, actorUserId, operation.key);
   }
   if (step.kind === 'seatGone') {
-    scheduleBots(step.outcome.room, operation.key, step.outcome.botPending);
-    if (!step.outcome.botPending) {
+    if (shouldBroadcastBeforeBots(step.outcome.botPending)) {
       await broadcastIfChanged(step.fresh, step.outcome.room);
     }
+    await scheduleBots(step.outcome.room, operation.key, step.outcome.botPending);
     return failure('room.seatGone');
   }
   if (step.kind === 'stale') {
-    scheduleBots(step.outcome.room, operation.key, step.outcome.botPending);
-    if (!step.outcome.botPending) {
+    if (shouldBroadcastBeforeBots(step.outcome.botPending)) {
       await broadcastIfChanged(step.fresh, step.outcome.room);
     }
+    await scheduleBots(step.outcome.room, operation.key, step.outcome.botPending);
     const view = await personalView(step.outcome.room, actorUserId, operation.key);
     return failure('room.conflict', view ?? undefined);
   }
@@ -817,16 +844,16 @@ async function handleView(
     const settled = judged.value.outcome;
     if (settled.ok && settled.room.status === 'abandoned') {
       const view = (await personalView(settled.room, actorUserId, key)) ?? settled.view;
-      if (!settled.botPending) {
+      if (shouldBroadcastBeforeBots(settled.botPending)) {
         await broadcastIfChanged(judged.value.fresh, settled.room);
       }
       return json({ ok: true, view, botPending: false });
     }
     if (settled.ok) {
-      scheduleBots(settled.room, key, settled.botPending);
-      if (!settled.botPending) {
+      if (shouldBroadcastBeforeBots(settled.botPending)) {
         await broadcastIfChanged(judged.value.fresh, settled.room);
       }
+      await scheduleBots(settled.room, key, settled.botPending);
     }
     return failure('room.seatGone');
   }
@@ -838,10 +865,11 @@ async function handleView(
     return failure('room.badKey');
   }
   const body: OkBody = { ok: true, view, botPending: judged.value.outcome.botPending };
-  if (judged.value.outcome.botPending) {
-    scheduleBots(judged.value.outcome.room, key, true);
-  } else {
+  if (shouldBroadcastBeforeBots(judged.value.outcome.botPending)) {
     await broadcastIfChanged(judged.value.fresh, judged.value.outcome.room);
+  }
+  if (judged.value.outcome.botPending) {
+    await scheduleBots(judged.value.outcome.room, key, true);
   }
   return json(body);
 }

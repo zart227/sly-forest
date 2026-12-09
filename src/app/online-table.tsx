@@ -21,9 +21,11 @@ import {
   isFatalRoomError,
   peekView,
   readReplacedSeen,
+  reconnectSeatLabel,
   rememberReplaced,
   seatTitle,
   unseenReplacedSeats,
+  useNowWhile,
   useRoomConnection,
 } from '@/services/onlineApi';
 import { readValue, storageKeys } from '@/services/storage';
@@ -72,17 +74,31 @@ export default function OnlineTableScreen() {
   const [revealPick, setRevealPick] = useState<{ version: number; index: number } | null>(null);
   const [dismissedReveal, setDismissedReveal] = useState<string | null>(null);
   const [notices, setNotices] = useState<readonly { slot: number; text: string }[]>([]);
+  const [trackedReplaced, setTrackedReplaced] = useState('');
+  const [youReplaced, setYouReplaced] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const youReplacedRef = useRef(false);
   const roomId = view?.roomId ?? readValue(storageKeys.roomId) ?? null;
+  const reconnecting = view?.seats.some((seat) => seat.presence === 'reconnecting') ?? false;
+  const now = useNowWhile(reconnecting);
 
   function adopt(next: PrivateView): void {
     setView((current) => adoptView(current, next));
   }
 
   function fail(code: string): void {
-    if (isFatalRoomError(code)) {
+    if (youReplacedRef.current) {
+      return;
+    }
+    const status = view?.status ?? peekView()?.status ?? null;
+    if (code === 'room.seatGone' && status === 'playing') {
+      youReplacedRef.current = true;
+      setYouReplaced(true);
+      return;
+    }
+    if (isFatalRoomError(code, status)) {
       clearRoomSession();
       router.replace('/mode');
       return;
@@ -90,7 +106,14 @@ export default function OnlineTableScreen() {
     setError(code);
   }
 
-  useRoomConnection(roomId, adopt, fail);
+  useRoomConnection(
+    roomId,
+    (next) => {
+      adopt(next);
+      setError((current) => (current === 'room.offline' ? null : current));
+    },
+    fail,
+  );
 
   useEffect(() => {
     const storedId = readValue(storageKeys.roomId);
@@ -118,7 +141,11 @@ export default function OnlineTableScreen() {
   }, []);
 
   function labelFor(seat: PublicSeat): string {
-    return seatTitle(seat, t('online.botName', { n: seat.slot }));
+    return seatTitle(seat, t('online.botName', { n: seat.slot }), t('online.botMark'));
+  }
+
+  function seatLine(seat: PublicSeat): string {
+    return reconnectSeatLabel(seat, labelFor(seat), t('online.reconnecting'), now);
   }
 
   const replacedKey = view
@@ -127,20 +154,26 @@ export default function OnlineTableScreen() {
         .map((seat) => seat.slot)
         .join(',')}`
     : '';
-  const [trackedReplaced, setTrackedReplaced] = useState('');
   if (view && replacedKey !== trackedReplaced) {
     setTrackedReplaced(replacedKey);
     const fresh = unseenReplacedSeats(view.roomId, view.seats, readReplacedSeen());
     if (fresh.length > 0) {
-      for (const seat of fresh) {
-        rememberReplaced(view.roomId, seat.slot);
-      }
       setNotices((current) => [
         ...current,
         ...fresh.map((seat) => ({ slot: seat.slot, text: t('online.replaced', { name: seat.name }) })),
       ]);
     }
   }
+
+  useEffect(() => {
+    if (!view) {
+      return;
+    }
+    const fresh = unseenReplacedSeats(view.roomId, view.seats, readReplacedSeen());
+    for (const seat of fresh) {
+      rememberReplaced(view.roomId, seat.slot);
+    }
+  }, [replacedKey, view]);
 
   useEffect(() => {
     if (!view || view.status !== 'finished') {
@@ -211,6 +244,15 @@ export default function OnlineTableScreen() {
   function goMode(): void {
     clearRoomSession();
     router.replace('/mode');
+  }
+
+  if (youReplaced) {
+    return (
+      <View style={styles.cover}>
+        <Text style={styles.coverTitle}>{t('online.youReplaced')}</Text>
+        <PrimaryButton label={t('common.back')} onPress={goMode} />
+      </View>
+    );
   }
 
   if (!view) {
@@ -284,14 +326,17 @@ export default function OnlineTableScreen() {
     revealPick && revealPick.version === view.version && revealPick.index < view.lastPlayCount
       ? revealPick.index
       : null;
-  const waitingName = current ? labelFor(current) : '';
+  const waitingName = current ? seatLine(current) : '';
   const revealCardWidth = Math.min(size.width, 56);
   const revealCardHeight = Math.round((revealCardWidth * 3) / 2);
+
+  const offline = error === 'room.offline';
 
   return (
     <View style={styles.screen}>
       <Image source={tableBackground} style={StyleSheet.absoluteFill} contentFit="cover" />
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        {offline ? <Text style={styles.banner}>{t('online.offline')}</Text> : null}
         {notices.map((notice) => (
           <Text key={notice.slot} style={styles.notice}>
             {notice.text}
@@ -301,11 +346,7 @@ export default function OnlineTableScreen() {
           {opponents.map((seat) => (
             <PlayerSeat
               key={seat.slot}
-              name={
-                seat.presence === 'reconnecting'
-                  ? `${labelFor(seat)} · ${t('online.reconnecting')}`
-                  : labelFor(seat)
-              }
+              name={seatLine(seat)}
               cardCount={seat.cardCount}
               index={seat.slot}
               active={seat.slot === view.currentSlot}
@@ -316,7 +357,7 @@ export default function OnlineTableScreen() {
         <Pile pile={faceDownPile(view.pileCount, view.claim)} width={size.width} height={size.height} />
         <Text style={styles.hint}>
           {yourTurn ? t('table.yourTurn') : t('online.waiting', { name: waitingName })}
-          {error ? ` · ${errorText(error, t)}` : ''}
+          {error && !offline ? ` · ${errorText(error, t)}` : ''}
         </Text>
         <Hand
           cards={view.yourHand}
@@ -463,6 +504,11 @@ const styles = StyleSheet.create({
   },
   notice: {
     color: colors.cream,
+    textAlign: 'center',
+  },
+  banner: {
+    color: colors.danger,
+    fontWeight: '700',
     textAlign: 'center',
   },
   count: {
