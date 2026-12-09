@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { HEARTBEAT_MS } from '@/online/constants';
 import type { PrivateView, PublicSeat, RoomStatus } from '@/online/types';
+import { readSecure, removeSecure, writeSecure } from '@/services/secureStorage';
 import { readValue, removeValue, storageKeys, writeValue } from '@/services/storage';
 
 export type RoomOp =
@@ -105,11 +106,13 @@ function getClient(): SupabaseClient | null {
   client = createClient(url, key, {
     auth: {
       storage: {
-        getItem: (storageKey) => readValue(storageKey) ?? null,
-        setItem: (storageKey, value) => {
-          writeValue(storageKey, value);
+        getItem: async (storageKey) => (await readRoomSecret(storageKey)) ?? null,
+        setItem: async (storageKey, value) => {
+          await writeSecure(storageKey, value);
+          removeValue(storageKey);
         },
-        removeItem: (storageKey) => {
+        removeItem: async (storageKey) => {
+          await removeSecure(storageKey);
           removeValue(storageKey);
         },
       },
@@ -119,6 +122,21 @@ function getClient(): SupabaseClient | null {
     },
   });
   return client;
+}
+
+/** Prefer SecureStore; one-shot move from legacy MMKV when present. */
+export async function readRoomSecret(key: string): Promise<string | undefined> {
+  const secure = await readSecure(key);
+  if (secure !== undefined) {
+    return secure;
+  }
+  const legacy = readValue(key);
+  if (legacy === undefined) {
+    return undefined;
+  }
+  await writeSecure(key, legacy);
+  removeValue(key);
+  return legacy;
 }
 
 function ensureSession(supabase: SupabaseClient): Promise<void> {
@@ -142,12 +160,13 @@ function ensureSession(supabase: SupabaseClient): Promise<void> {
   return sessionPromise;
 }
 
-function remember(result: RoomCallResult): RoomCallResult {
+async function remember(result: RoomCallResult): Promise<RoomCallResult> {
   if (result.ok) {
     latestView = result.view;
     writeValue(storageKeys.roomId, result.view.roomId);
     if (result.key) {
-      writeValue(storageKeys.roomKey, result.key);
+      await writeSecure(storageKeys.roomKey, result.key);
+      removeValue(storageKeys.roomKey);
     }
     return result;
   }
@@ -165,6 +184,7 @@ export function clearRoomSession(): void {
   latestView = null;
   removeValue(storageKeys.roomId);
   removeValue(storageKeys.roomKey);
+  void removeSecure(storageKeys.roomKey);
 }
 
 export function isFatalRoomError(error: string, status?: RoomStatus | null): boolean {
@@ -281,7 +301,7 @@ export async function callRoom(op: RoomOp, body: Readonly<Record<string, unknown
     await ensureSession(supabase);
     const payload: Record<string, unknown> = { op, ...body };
     if (KEY_OPS.includes(op)) {
-      const key = readValue(storageKeys.roomKey);
+      const key = await readRoomSecret(storageKeys.roomKey);
       if (key) {
         payload.key = key;
       }
