@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 type Bucket = {
   getString(key: string): string | undefined;
   set(key: string, value: string): void;
@@ -17,6 +19,9 @@ const memoryBucket: Bucket = {
 };
 
 function nativeBucket(): Bucket | null {
+  if (Platform.OS === 'web') {
+    return null;
+  }
   try {
     // MMKV needs a native binary. Fall back to memory in Jest and web.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -49,13 +54,25 @@ export const storageKeys = {
 } as const;
 
 export function readValue(key: string): string | undefined {
-  return store().getString(key);
+  try {
+    return store().getString(key);
+  } catch {
+    return undefined;
+  }
 }
 
 export function writeValue(key: string, value: string): void {
-  store().set(key, value);
+  try {
+    store().set(key, value);
+  } catch {
+    memoryBucket.set(key, value);
+  }
 }
 
 export function removeValue(key: string): void {
-  store().remove(key);
+  try {
+    store().remove(key);
+  } catch {
+    memoryBucket.remove(key);
+  }
 }
