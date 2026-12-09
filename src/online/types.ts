@@ -16,6 +16,7 @@ export const ROOM_ERROR_CODES = [
   'room.badKey',
   'room.conflict',
   'room.badRequest',
+  'room.offline',
 ] as const;
 
 export type RoomErrorCode = (typeof ROOM_ERROR_CODES)[number];

@@ -1,10 +1,12 @@
 import {
   createClient,
+  FunctionsFetchError,
   FunctionsHttpError,
   FunctionsRelayError,
   type SupabaseClient,
 } from '@supabase/supabase-js';
 import { useEffect, useRef, useState } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 
 import { HEARTBEAT_MS } from '@/online/constants';
 import type { PrivateView, PublicSeat, RoomStatus } from '@/online/types';
@@ -92,6 +94,27 @@ async function readErrorBody(error: unknown): Promise<unknown> {
     }
   }
   return context ?? null;
+}
+
+export function mapInvokeError(error: unknown): string {
+  if (error instanceof FunctionsFetchError) {
+    return 'room.offline';
+  }
+  if (error instanceof TypeError) {
+    return 'room.offline';
+  }
+  if (error instanceof Error) {
+    const message = error.message.toLowerCase();
+    if (
+      message.includes('network') ||
+      message.includes('fetch') ||
+      message.includes('offline') ||
+      message.includes('internet')
+    ) {
+      return 'room.offline';
+    }
+  }
+  return 'room.badRequest';
 }
 
 function getClient(): SupabaseClient | null {
@@ -307,10 +330,17 @@ export async function callRoom(op: RoomOp, body: Readonly<Record<string, unknown
       }
     }
     const invoked = await supabase.functions.invoke<unknown>('room', { body: payload });
+    if (invoked.error && !invoked.data) {
+      const fromBody = parseBody(await readErrorBody(invoked.error));
+      if (fromBody) {
+        return remember(fromBody);
+      }
+      return remember({ ok: false, error: mapInvokeError(invoked.error) });
+    }
     const parsed = parseBody(invoked.data) ?? parseBody(await readErrorBody(invoked.error));
     return remember(parsed ?? { ok: false, error: 'room.badRequest' });
-  } catch {
-    return { ok: false, error: 'room.badRequest' };
+  } catch (error) {
+    return { ok: false, error: mapInvokeError(error) };
   }
 }
 
@@ -390,10 +420,18 @@ export function useRoomConnection(
     const stopChannel = subscribeRoom(roomId, () => {
       void callRoom('view', { roomId }).then(apply);
     });
+    const onAppState = (state: AppStateStatus) => {
+      if (state === 'active') {
+        void callRoom('view', { roomId }).then(apply);
+        beat();
+      }
+    };
+    const appSub = AppState.addEventListener('change', onAppState);
     return () => {
       stopped = true;
       clearInterval(timer);
       stopChannel();
+      appSub.remove();
     };
   }, [roomId]);
 }

@@ -66,7 +66,14 @@ export default function LobbyScreen() {
     setError(code);
   }
 
-  useRoomConnection(roomId, adopt, fail);
+  useRoomConnection(
+    roomId,
+    (next) => {
+      adopt(next);
+      setError((current) => (current === 'room.offline' ? null : current));
+    },
+    fail,
+  );
 
   useEffect(() => {
     const storedId = readValue(storageKeys.roomId);
@@ -188,9 +195,12 @@ export default function LobbyScreen() {
 
   const seats = [...(view?.seats ?? [])].sort((a, b) => a.slot - b.slot);
 
+  const offline = error === 'room.offline';
+
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       <Text style={styles.title}>{t('online.lobby')}</Text>
+      {offline ? <Text style={styles.banner}>{t('online.offline')}</Text> : null}
       {view ? (
         <>
           <Text style={styles.code}>
@@ -253,7 +263,7 @@ export default function LobbyScreen() {
           ) : null}
         </>
       ) : null}
-      {error ? <Text style={styles.error}>{errorText(error, t)}</Text> : null}
+      {error && !offline ? <Text style={styles.error}>{errorText(error, t)}</Text> : null}
       <PrimaryButton label={t('online.leave')} onPress={leave} />
     </ScrollView>
   );
@@ -278,6 +288,10 @@ const styles = StyleSheet.create({
   },
   host: {
     color: colors.moss,
+  },
+  banner: {
+    color: colors.danger,
+    fontWeight: '700',
   },
   seat: {
     gap: 8,

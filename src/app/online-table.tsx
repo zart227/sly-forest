@@ -106,7 +106,14 @@ export default function OnlineTableScreen() {
     setError(code);
   }
 
-  useRoomConnection(roomId, adopt, fail);
+  useRoomConnection(
+    roomId,
+    (next) => {
+      adopt(next);
+      setError((current) => (current === 'room.offline' ? null : current));
+    },
+    fail,
+  );
 
   useEffect(() => {
     const storedId = readValue(storageKeys.roomId);
@@ -323,10 +330,13 @@ export default function OnlineTableScreen() {
   const revealCardWidth = Math.min(size.width, 56);
   const revealCardHeight = Math.round((revealCardWidth * 3) / 2);
 
+  const offline = error === 'room.offline';
+
   return (
     <View style={styles.screen}>
       <Image source={tableBackground} style={StyleSheet.absoluteFill} contentFit="cover" />
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        {offline ? <Text style={styles.banner}>{t('online.offline')}</Text> : null}
         {notices.map((notice) => (
           <Text key={notice.slot} style={styles.notice}>
             {notice.text}
@@ -347,7 +357,7 @@ export default function OnlineTableScreen() {
         <Pile pile={faceDownPile(view.pileCount, view.claim)} width={size.width} height={size.height} />
         <Text style={styles.hint}>
           {yourTurn ? t('table.yourTurn') : t('online.waiting', { name: waitingName })}
-          {error ? ` · ${errorText(error, t)}` : ''}
+          {error && !offline ? ` · ${errorText(error, t)}` : ''}
         </Text>
         <Hand
           cards={view.yourHand}
@@ -494,6 +504,11 @@ const styles = StyleSheet.create({
   },
   notice: {
     color: colors.cream,
+    textAlign: 'center',
+  },
+  banner: {
+    color: colors.danger,
+    fontWeight: '700',
     textAlign: 'center',
   },
   count: {
