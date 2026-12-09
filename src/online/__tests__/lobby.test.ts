@@ -10,6 +10,7 @@ import {
   removeBot,
   startMatch,
   takeCode,
+  validRoomCode,
 } from '../room';
 import type { RoomRecord } from '../types';
 
@@ -34,6 +35,14 @@ async function hostRoom(): Promise<RoomRecord> {
 }
 
 describe('lobby', () => {
+  it('requires a 6-digit room code before a lobby lookup', () => {
+    expect(validRoomCode('012345')).toBe(true);
+    expect(validRoomCode('12345')).toBe(false);
+    expect(validRoomCode('1234567')).toBe(false);
+    expect(validRoomCode('12ab56')).toBe(false);
+    expect(validRoomCode('123 56')).toBe(false);
+  });
+
   it('rejects a short password and a blank name', async () => {
     const badPassword = await createRoom({
       id: 'r',

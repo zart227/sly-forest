@@ -149,6 +149,7 @@
     "code": "Код",
     "password": "Пароль",
     "passwordHint": "6 цифр",
+    "codeHint": "6 цифр",
     "name": "Имя",
     "lobby": "Комната",
     "addBot": "Добавить бота",

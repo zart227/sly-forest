@@ -4,13 +4,26 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { useTranslation } from 'react-i18next';
 
 import { PrimaryButton } from '@/components/PrimaryButton';
-import { CODE_LENGTH, NAME_MAX, PASSWORD_LENGTH } from '@/online/constants';
+import { CODE_LENGTH, NAME_MAX, PASSWORD_LENGTH, isFixedDigits } from '@/online/constants';
 import { callRoom } from '@/services/onlineApi';
 import { setLobbyPassword } from '@/services/onlineLobbyMemory';
 import { colors, hitSize } from '@/theme';
 
 function errorText(code: string, translate: (key: string) => string): string {
   return code.startsWith('room.') ? translate(`online.${code}`) : translate(`errors.${code}`);
+}
+
+function keepDigits(value: string, length: number): string {
+  let digits = '';
+  for (const char of value) {
+    if (char >= '0' && char <= '9') {
+      digits += char;
+      if (digits.length === length) {
+        return digits;
+      }
+    }
+  }
+  return digits;
 }
 
 export default function OnlineScreen() {
@@ -92,7 +105,7 @@ export default function OnlineScreen() {
       <View style={styles.passwordRow}>
         <TextInput
           value={createPassword}
-          onChangeText={setCreatePassword}
+          onChangeText={(value) => setCreatePassword(keepDigits(value, PASSWORD_LENGTH))}
           maxLength={PASSWORD_LENGTH}
           keyboardType="number-pad"
           secureTextEntry={!showCreatePassword}
@@ -122,13 +135,18 @@ export default function OnlineScreen() {
           {t('setup.specials')}: {specialCards ? t('common.on') : t('common.off')}
         </Text>
       </Pressable>
-      <PrimaryButton label={t('online.create')} disabled={busy} onPress={() => void createRoom()} />
+      <PrimaryButton
+        label={t('online.create')}
+        disabled={busy || !isFixedDigits(createPassword, PASSWORD_LENGTH)}
+        onPress={() => void createRoom()}
+      />
 
       <Text style={styles.heading}>{t('online.join')}</Text>
       <Text style={styles.label}>{t('online.code')}</Text>
+      <Text style={styles.hint}>{t('online.codeHint')}</Text>
       <TextInput
         value={code}
-        onChangeText={setCode}
+        onChangeText={(value) => setCode(keepDigits(value, CODE_LENGTH))}
         maxLength={CODE_LENGTH}
         keyboardType="number-pad"
         style={styles.input}
@@ -139,7 +157,7 @@ export default function OnlineScreen() {
       <View style={styles.passwordRow}>
         <TextInput
           value={joinPassword}
-          onChangeText={setJoinPassword}
+          onChangeText={(value) => setJoinPassword(keepDigits(value, PASSWORD_LENGTH))}
           maxLength={PASSWORD_LENGTH}
           keyboardType="number-pad"
           secureTextEntry={!showJoinPassword}
@@ -167,7 +185,11 @@ export default function OnlineScreen() {
         style={styles.input}
         accessibilityLabel={t('online.name')}
       />
-      <PrimaryButton label={t('online.join')} disabled={busy} onPress={() => void joinRoom()} />
+      <PrimaryButton
+        label={t('online.join')}
+        disabled={busy || !isFixedDigits(code, CODE_LENGTH) || !isFixedDigits(joinPassword, PASSWORD_LENGTH)}
+        onPress={() => void joinRoom()}
+      />
       {error ? <Text style={styles.error}>{errorText(error, t)}</Text> : null}
       <PrimaryButton label={t('common.back')} onPress={() => router.back()} />
     </ScrollView>

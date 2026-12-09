@@ -4,6 +4,7 @@ import type { BotLevel, BotView, GameAction, GameState, Rng } from '@/engine';
 import {
   CODE_LENGTH,
   GRACE_MS,
+  isFixedDigits,
   LOCK_AFTER,
   LOCK_MS,
   LOBBY_IDLE_MS,
@@ -105,15 +106,11 @@ function validName(name: string): string | null {
 }
 
 function validPassword(password: string): boolean {
-  if (password.length !== PASSWORD_LENGTH) {
-    return false;
-  }
-  for (const char of password) {
-    if (char < '0' || char > '9') {
-      return false;
-    }
-  }
-  return true;
+  return isFixedDigits(password, PASSWORD_LENGTH);
+}
+
+export function validRoomCode(code: string): boolean {
+  return isFixedDigits(code, CODE_LENGTH);
 }
 
 function occupiedSlots(room: RoomRecord): readonly number[] {

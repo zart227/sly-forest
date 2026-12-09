@@ -149,6 +149,7 @@
     "code": "Code",
     "password": "Password",
     "passwordHint": "6 digits",
+    "codeHint": "6 digits",
     "name": "Name",
     "lobby": "Lobby",
     "addBot": "Add a bot",

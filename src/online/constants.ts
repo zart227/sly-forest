@@ -1,5 +1,17 @@
 export const CODE_LENGTH = 6;
 export const PASSWORD_LENGTH = 6;
+
+export function isFixedDigits(value: string, length: number): boolean {
+  if (value.length !== length) {
+    return false;
+  }
+  for (const char of value) {
+    if (char < '0' || char > '9') {
+      return false;
+    }
+  }
+  return true;
+}
 export const NAME_MIN = 1;
 export const NAME_MAX = 20;
 export const MIN_SEATS = 2;

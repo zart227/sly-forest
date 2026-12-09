@@ -21,6 +21,7 @@ import {
   startMatch,
   takeCode,
   toPrivateView,
+  validRoomCode,
   type ClientAction,
   type OnlineErrorCode,
   type PrivateView,
@@ -677,9 +678,13 @@ async function handleJoin(
   operation: Extract<Operation, { op: 'join' }>,
   now: number,
 ): Promise<Response> {
-  const room = await store().loadByCode(operation.code);
+  const code = operation.code.trim();
+  if (!validRoomCode(code)) {
+    return failure('room.badRequest');
+  }
+  const room = await store().loadByCode(code);
   if (!room) {
-    const ended = await store().loadInactiveByCode(operation.code);
+    const ended = await store().loadInactiveByCode(code);
     if (!ended) {
       return failure('room.denied');
     }
