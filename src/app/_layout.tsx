@@ -7,6 +7,7 @@ import { I18nextProvider } from 'react-i18next';
 import { StatusBar } from 'expo-status-bar';
 
 import { i18n } from '@/i18n';
+import { animationConfig } from '@/animations/animationConfig';
 import { initFeedback, resumeAudio, suspendAudio } from '@/services/feedback';
 import { prefetchAssets } from '@/services/preload';
 import { useSettings } from '@/store/settingsStore';
@@ -44,6 +45,7 @@ export default function RootLayout() {
             headerShown: false,
             contentStyle: { backgroundColor: colors.feltDeep },
             animation: 'fade',
+            animationDuration: animationConfig.screen.durationMs,
           }}
         />
       </I18nextProvider>

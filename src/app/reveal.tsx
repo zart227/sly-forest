@@ -12,6 +12,7 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { CardEffect } from '@/components/effects/CardEffect';
 import { FlipCard } from '@/components/animations/FlipCard';
 import { ShakeView } from '@/components/animations/ShakeView';
+import { ScreenFade } from '@/components/animations/ScreenFade';
 import { TakePileLayer } from '@/components/animations/TakePileLayer';
 import type { Card as EngineCard } from '@/engine';
 import { haptic, playSound } from '@/services/feedback';
@@ -48,8 +49,7 @@ export default function RevealScreen() {
   const takenEvent = events.find((event) => event.type === 'PileTaken');
   const takenCount = takenEvent?.type === 'PileTaken' ? takenEvent.count : 0;
   const burned = takenEvent?.type === 'PileTaken' ? takenEvent.burned : false;
-  const takerIndex =
-    state?.players.findIndex((player) => player.id === challenge?.pileTakerId) ?? -1;
+  const takerIndex = state?.players.findIndex((player) => player.id === challenge?.pileTakerId) ?? -1;
   const taker = takerIndex >= 0 ? state?.players[takerIndex] : undefined;
   const takerAvatar = takerIndex >= 0 ? avatarList[takerIndex % avatarList.length] : undefined;
 
@@ -115,19 +115,14 @@ export default function RevealScreen() {
           : undefined;
 
   return (
-    <View style={styles.screen}>
+    <ScreenFade style={styles.screen}>
       {stage === 'flip' ? null : (
         <Text style={styles.title}>{matched ? t('reveal.honest') : t('reveal.caught')}</Text>
       )}
       <View style={styles.cardArea} onLayout={(event) => setCardBox(event.nativeEvent.layout)}>
         <ShakeView active={stage === 'result' && !matched} style={styles.cardShake}>
           {card ? (
-            <FlipCard
-              card={card}
-              width={cardWidth}
-              height={cardHeight}
-              playKey={challenge.challengerId}
-            />
+            <FlipCard card={card} width={cardWidth} height={cardHeight} playKey={challenge.challengerId} />
           ) : null}
         </ShakeView>
         {stage === 'flip' ? null : (
@@ -149,13 +144,8 @@ export default function RevealScreen() {
       {stage === 'taking' && !burned ? (
         <>
           <Text style={styles.note}>{t('reveal.taken', { name: taker?.name ?? '', count: taken })}</Text>
-          <View
-            style={styles.taker}
-            onLayout={(event) => setTakerBox(event.nativeEvent.layout)}
-          >
-            {takerAvatar ? (
-              <Image source={takerAvatar} style={styles.avatar} contentFit="cover" />
-            ) : null}
+          <View style={styles.taker} onLayout={(event) => setTakerBox(event.nativeEvent.layout)}>
+            {takerAvatar ? <Image source={takerAvatar} style={styles.avatar} contentFit="cover" /> : null}
             <Text style={styles.note}>{taker?.name}</Text>
           </View>
         </>
@@ -169,7 +159,7 @@ export default function RevealScreen() {
           cardHeight={Math.round(size.height * 0.8)}
         />
       ) : null}
-    </View>
+    </ScreenFade>
   );
 }
 

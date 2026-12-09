@@ -16,6 +16,7 @@ import { PlaceLayer } from '@/components/animations/PlaceLayer';
 import { QuadLayer } from '@/components/animations/QuadLayer';
 import { ShakeView } from '@/components/animations/ShakeView';
 import { TakePileLayer } from '@/components/animations/TakePileLayer';
+import { ScreenFade } from '@/components/animations/ScreenFade';
 import { CardEffect } from '@/components/effects/CardEffect';
 import type { Card as EngineCard } from '@/engine';
 import { haptic, playSound } from '@/services/feedback';
@@ -252,73 +253,78 @@ export default function DemoScreen() {
   }, [motion, run, stage]);
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
-      <Text style={styles.title}>{t('demo.title')}</Text>
-      <View
-        style={styles.stage}
-        onLayout={(event) =>
-          setStage({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })
-        }
-      >
-        {motion ? motionPreview : spritePreview}
-      </View>
-      <View style={styles.grid}>
-        {motionKeys.map((key) => (
-          <PrimaryButton
-            key={key}
-            label={t(`demo.${key}`)}
-            onPress={() => {
-              setMotion(key);
-              setRun((value) => value + 1);
-              playSound(motionSounds[key], settings);
-              haptic('light', settings);
-            }}
-          />
-        ))}
-      </View>
-      <View style={styles.grid}>
-        {items.map((item) => (
-          <PrimaryButton
-            key={item.key}
-            label={t(`demo.${item.key}`)}
-            onPress={() => {
-              setMotion(null);
-              setActiveKey(item.key);
-              setRun((value) => value + 1);
-              playSound(item.sound, settings);
-              if (item.haptic) {
-                haptic(item.haptic, settings);
-              }
-            }}
-          />
-        ))}
-      </View>
-      <Pressable
-        accessibilityRole="switch"
-        accessibilityState={{ checked: settings.reduceMotion }}
-        onPress={() => settings.update({ reduceMotion: !settings.reduceMotion })}
-        style={[styles.row, settings.reduceMotion && styles.on]}
-      >
-        <Text style={styles.rowText}>
-          {t('settings.motion')}: {settings.reduceMotion ? t('common.on') : t('common.off')}
-        </Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="switch"
-        accessibilityState={{ checked: settings.music }}
-        onPress={() => settings.update({ music: !settings.music })}
-        style={[styles.row, settings.music && styles.on]}
-      >
-        <Text style={styles.rowText}>
-          {t('settings.music')}: {settings.music ? t('common.on') : t('common.off')}
-        </Text>
-      </Pressable>
-      <PrimaryButton label={t('common.back')} onPress={() => router.back()} />
-    </ScrollView>
+    <ScreenFade style={styles.root}>
+      <ScrollView contentContainerStyle={styles.screen}>
+        <Text style={styles.title}>{t('demo.title')}</Text>
+        <View
+          style={styles.stage}
+          onLayout={(event) =>
+            setStage({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })
+          }
+        >
+          {motion ? motionPreview : spritePreview}
+        </View>
+        <View style={styles.grid}>
+          {motionKeys.map((key) => (
+            <PrimaryButton
+              key={key}
+              label={t(`demo.${key}`)}
+              onPress={() => {
+                setMotion(key);
+                setRun((value) => value + 1);
+                playSound(motionSounds[key], settings);
+                haptic('light', settings);
+              }}
+            />
+          ))}
+        </View>
+        <View style={styles.grid}>
+          {items.map((item) => (
+            <PrimaryButton
+              key={item.key}
+              label={t(`demo.${item.key}`)}
+              onPress={() => {
+                setMotion(null);
+                setActiveKey(item.key);
+                setRun((value) => value + 1);
+                playSound(item.sound, settings);
+                if (item.haptic) {
+                  haptic(item.haptic, settings);
+                }
+              }}
+            />
+          ))}
+        </View>
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: settings.reduceMotion }}
+          onPress={() => settings.update({ reduceMotion: !settings.reduceMotion })}
+          style={[styles.row, settings.reduceMotion && styles.on]}
+        >
+          <Text style={styles.rowText}>
+            {t('settings.motion')}: {settings.reduceMotion ? t('common.on') : t('common.off')}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: settings.music }}
+          onPress={() => settings.update({ music: !settings.music })}
+          style={[styles.row, settings.music && styles.on]}
+        >
+          <Text style={styles.rowText}>
+            {t('settings.music')}: {settings.music ? t('common.on') : t('common.off')}
+          </Text>
+        </Pressable>
+        <PrimaryButton label={t('common.back')} onPress={() => router.back()} />
+      </ScrollView>
+    </ScreenFade>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    backgroundColor: colors.feltDeep,
+  },
   screen: {
     flexGrow: 1,
     backgroundColor: colors.feltDeep,

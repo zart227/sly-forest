@@ -1,11 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { animationConfig } from '@/animations/animationConfig';
 import { scaleDuration } from '@/animations/motion';
@@ -44,8 +39,7 @@ export function ShakeView({
   const shakeStyle = useAnimatedStyle(() => ({
     transform: [
       {
-        translateX:
-          Math.sin(progress.value * Math.PI * 6) * amplitude * (1 - progress.value),
+        translateX: Math.sin(progress.value * Math.PI * 6) * amplitude * (1 - progress.value),
       },
     ],
   }));

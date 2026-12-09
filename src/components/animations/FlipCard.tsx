@@ -1,12 +1,7 @@
 import { Image } from 'expo-image';
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { animationConfig } from '@/animations/animationConfig';
 import { scaleDuration } from '@/animations/motion';
@@ -43,10 +38,7 @@ export function FlipCard({
   }, [durationMs, motionScale, playKey, turn]);
 
   const turnStyle = useAnimatedStyle(() => ({
-    transform: [
-      { perspective: animationConfig.flip.perspective },
-      { rotateY: `${turn.value}deg` },
-    ],
+    transform: [{ perspective: animationConfig.flip.perspective }, { rotateY: `${turn.value}deg` }],
   }));
 
   return (

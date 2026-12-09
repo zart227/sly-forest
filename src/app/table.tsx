@@ -1,13 +1,8 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 
 import { animationConfig } from '@/animations/animationConfig';
@@ -24,10 +19,13 @@ import type { Point } from '@/components/animations/FlyingCard';
 import { PileDust } from '@/components/animations/PileDust';
 import { PlaceLayer } from '@/components/animations/PlaceLayer';
 import { QuadLayer } from '@/components/animations/QuadLayer';
+import { ScreenFade } from '@/components/animations/ScreenFade';
 import { humanChallenge } from '@/features/table/challengeChoice';
 import { acceptControlDisabled, addControlDisabled } from '@/features/table/tableControls';
 import { ANIMALS, type Animal, type GameEvent } from '@/engine';
+import { playSound } from '@/services/feedback';
 import { useGame } from '@/store/gameStore';
+import { useSettings } from '@/store/settingsStore';
 import { cardSize, colors, hitSize } from '@/theme';
 
 type Box = {
@@ -73,29 +71,24 @@ export default function TableScreen() {
   const lastPlayCards = state?.pile[state.pile.length - 1]?.cards ?? [];
   const lastPlayKey = lastPlayCards.map((card) => card.id).join(',');
   const quadDiscard = events.find(
-    (event): event is Extract<GameEvent, { type: 'QuadDiscarded' }> =>
-      event.type === 'QuadDiscarded',
+    (event): event is Extract<GameEvent, { type: 'QuadDiscarded' }> => event.type === 'QuadDiscarded',
   );
   const revealCardId = revealPick?.key === lastPlayKey ? revealPick.cardId : null;
   const fxEnabled = useFxEnabled();
   const tensionTotal =
-    animationConfig.tension.shakeMs +
-    animationConfig.tension.zoomMs +
-    animationConfig.tension.holdMs;
+    animationConfig.tension.shakeMs + animationConfig.tension.zoomMs + animationConfig.tension.holdMs;
   const tension = useSharedValue(0);
+  const turnPlayed = useRef(false);
+  const currentId = current?.id ?? null;
   const pileStyle = useAnimatedStyle(() => {
     const elapsed = tension.value * tensionTotal;
     const shakeProgress = Math.min(1, elapsed / animationConfig.tension.shakeMs);
     const shakeX =
       elapsed < animationConfig.tension.shakeMs
-        ? Math.sin(shakeProgress * Math.PI * 6) *
-          animationConfig.tension.shakePx *
-          (1 - shakeProgress)
+        ? Math.sin(shakeProgress * Math.PI * 6) * animationConfig.tension.shakePx * (1 - shakeProgress)
         : 0;
     const zoom =
-      1 +
-      (animationConfig.tension.zoom - 1) *
-        Math.min(1, elapsed / animationConfig.tension.zoomMs);
+      1 + (animationConfig.tension.zoom - 1) * Math.min(1, elapsed / animationConfig.tension.zoomMs);
     return { transform: [{ translateX: shakeX }, { scale: zoom }] };
   });
 
@@ -108,6 +101,17 @@ export default function TableScreen() {
       });
     }
   }, [fxEnabled, revealPending, tension, tensionTotal]);
+
+  useEffect(() => {
+    if (!currentId) {
+      return;
+    }
+    if (!turnPlayed.current) {
+      turnPlayed.current = true;
+      return;
+    }
+    playSound('turn', useSettings.getState());
+  }, [currentId]);
 
   const dealTargets = useMemo<readonly Point[]>(() => {
     if (!seatsBox || !handBox || opponents.length === 0) {
@@ -204,12 +208,10 @@ export default function TableScreen() {
         y: handBox.y + Math.min(handBox.height, 120) / 2,
       }
     : null;
-  const placeTo = pileBox
-    ? { x: pileBox.x + pileBox.width / 2, y: pileBox.y + pileBox.height / 2 }
-    : null;
+  const placeTo = pileBox ? { x: pileBox.x + pileBox.width / 2, y: pileBox.y + pileBox.height / 2 } : null;
 
   return (
-    <View style={styles.screen}>
+    <ScreenFade style={styles.screen}>
       <Image source={tableBackground} style={StyleSheet.absoluteFill} contentFit="cover" />
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
         <View style={styles.top} onLayout={(event) => setSeatsBox(event.nativeEvent.layout)}>
@@ -244,9 +246,7 @@ export default function TableScreen() {
             faceDown={false}
             onToggle={(id) =>
               setSelected((currentIds) =>
-                currentIds.includes(id)
-                  ? currentIds.filter((item) => item !== id)
-                  : [...currentIds, id],
+                currentIds.includes(id) ? currentIds.filter((item) => item !== id) : [...currentIds, id],
               )
             }
           />
@@ -400,7 +400,7 @@ export default function TableScreen() {
           />
         ) : null}
       </ScrollView>
-    </View>
+    </ScreenFade>
   );
 }
 

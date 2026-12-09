@@ -16,7 +16,7 @@ import { playSound } from '@/services/feedback';
 import { readValue, removeValue, storageKeys, writeValue } from '@/services/storage';
 import { useSettings } from '@/store/settingsStore';
 import { useStats } from '@/store/statsStore';
-import type { Setup } from '@/store/types';
+import type { MatchMode, Setup } from '@/store/types';
 
 type GameStore = {
   setup: Setup | null;
@@ -55,7 +55,7 @@ function persist(match: SavedMatch | null): void {
   writeValue(storageKeys.match, serializeMatch(match));
 }
 
-function playEvents(events: readonly GameEvent[]): void {
+function playEvents(events: readonly GameEvent[], mode: MatchMode): void {
   const settings = useSettings.getState();
   for (const event of events) {
     if (event.type === 'CardsPlayed') {
@@ -68,7 +68,8 @@ function playEvents(events: readonly GameEvent[]): void {
       playSound('quad', settings);
     }
     if (event.type === 'GameEnded') {
-      playSound('win', settings);
+      const humanWon = mode === 'pass' || event.winnerId === 'p0';
+      playSound(humanWon ? 'win' : 'lose', settings);
     }
   }
 }
@@ -126,7 +127,7 @@ function commit(action: GameAction, fromBot: boolean): void {
     useStats.getState().record(result.state);
   }
   persist(finished ? null : { setup, state: result.state });
-  playEvents(result.events);
+  playEvents(result.events, setup.mode);
   useGame.setState({
     state: result.state,
     events: result.events,

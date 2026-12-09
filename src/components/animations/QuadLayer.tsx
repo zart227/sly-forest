@@ -1,11 +1,6 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { animationConfig } from '@/animations/animationConfig';
 import { useFxEnabled } from '@/animations/useReduceMotion';
@@ -81,12 +76,7 @@ export function QuadLayer({ animal, cardWidth, cardHeight, center }: Props) {
         />
       ))}
       <View style={[styles.burst, { left: center.x - 110, top: center.y - 110 }]}>
-        <SpriteSheetPlayer
-          source={effects.quad}
-          size={220}
-          duration={Math.max(400, holdMs)}
-          loop={false}
-        />
+        <SpriteSheetPlayer source={effects.quad} size={220} duration={Math.max(400, holdMs)} loop={false} />
       </View>
     </View>
   );
@@ -132,11 +122,7 @@ function QuadCard({
     const riseT = clamp01((p - holdEnd) / Math.max(0.001, 1 - holdEnd));
     const growT = clamp01((p - moveEnd) / Math.max(0.001, holdEnd - moveEnd));
     return {
-      transform: [
-        { translateX: x },
-        { translateY: -60 * riseT },
-        { scale: 1 + (scale - 1) * growT },
-      ],
+      transform: [{ translateX: x }, { translateY: -60 * riseT }, { scale: 1 + (scale - 1) * growT }],
       opacity: 1 - riseT,
     };
   });
