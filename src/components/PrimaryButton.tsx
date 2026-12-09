@@ -71,5 +71,7 @@ const styles = StyleSheet.create({
     color: colors.cream,
     fontWeight: '700',
     fontSize: 16,
+    textAlign: 'center',
+    flexShrink: 1,
   },
 });

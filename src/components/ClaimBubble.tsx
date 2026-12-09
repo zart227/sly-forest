@@ -34,8 +34,14 @@ function ClaimBubbleComponent({ animal, count }: Props) {
   }
 
   return (
-    <Animated.View style={[styles.bubble, popStyle]}>
-      <Text style={styles.text}>{t('table.said', { count, animal: t(`animals.${animal}`) })}</Text>
+    <Animated.View
+      style={[styles.bubble, popStyle]}
+      accessibilityRole="text"
+      accessibilityLiveRegion="polite"
+    >
+      <Text style={styles.text} maxFontSizeMultiplier={1.8}>
+        {t('table.said', { count, animal: t(`animals.${animal}`) })}
+      </Text>
     </Animated.View>
   );
 }

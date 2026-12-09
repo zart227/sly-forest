@@ -279,7 +279,9 @@ export default function DemoScreen() {
   return (
     <ScreenFade style={styles.root}>
       <ScrollView contentContainerStyle={styles.screen}>
-        <Text style={styles.title}>{t('demo.title')}</Text>
+        <Text style={styles.title} accessibilityRole="header">
+          {t('demo.title')}
+        </Text>
         <View
           style={styles.stage}
           onLayout={(event) =>
@@ -321,6 +323,7 @@ export default function DemoScreen() {
         </View>
         <Pressable
           accessibilityRole="switch"
+          accessibilityLabel={`${t('settings.motion')}: ${settings.reduceMotion ? t('common.on') : t('common.off')}`}
           accessibilityState={{ checked: settings.reduceMotion }}
           onPress={() => settings.update({ reduceMotion: !settings.reduceMotion })}
           style={[styles.row, settings.reduceMotion && styles.on]}
@@ -331,6 +334,7 @@ export default function DemoScreen() {
         </Pressable>
         <Pressable
           accessibilityRole="switch"
+          accessibilityLabel={`${t('settings.music')}: ${settings.music ? t('common.on') : t('common.off')}`}
           accessibilityState={{ checked: settings.music }}
           onPress={() => settings.update({ music: !settings.music })}
           style={[styles.row, settings.music && styles.on]}

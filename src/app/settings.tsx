@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { PrimaryButton } from '@/components/PrimaryButton';
@@ -14,8 +14,10 @@ export default function SettingsScreen() {
   };
 
   return (
-    <View style={styles.screen}>
-      <Text style={styles.title}>{t('settings.title')}</Text>
+    <ScrollView contentContainerStyle={styles.screen}>
+      <Text style={styles.title} accessibilityRole="header">
+        {t('settings.title')}
+      </Text>
       {(
         [
           ['sound', settings.sound],
@@ -23,44 +25,58 @@ export default function SettingsScreen() {
           ['haptics', settings.haptics],
           ['motion', settings.reduceMotion],
         ] as const
-      ).map(([label, value]) => (
-        <Pressable
-          key={label}
-          accessibilityRole="switch"
-          accessibilityState={{ checked: value }}
-          onPress={() => toggle(label === 'motion' ? 'reduceMotion' : label)}
-          style={[styles.row, value && styles.on]}
-        >
-          <Text style={styles.text}>
-            {t(`settings.${label}`)}: {value ? t('common.on') : t('common.off')}
-          </Text>
-        </Pressable>
-      ))}
+      ).map(([label, value]) => {
+        const name = t(`settings.${label}`);
+        const state = value ? t('common.on') : t('common.off');
+        return (
+          <Pressable
+            key={label}
+            accessibilityRole="switch"
+            accessibilityLabel={`${name}: ${state}`}
+            accessibilityState={{ checked: value }}
+            onPress={() => toggle(label === 'motion' ? 'reduceMotion' : label)}
+            style={[styles.row, value && styles.on]}
+          >
+            <Text style={styles.text}>
+              {name}: {state}
+            </Text>
+          </Pressable>
+        );
+      })}
       <Text style={styles.label}>{t('settings.language')}</Text>
-      {(['system', 'ru', 'en'] as const).map((language) => (
-        <Pressable
-          key={language}
-          accessibilityRole="button"
-          onPress={() => settings.update({ language })}
-          style={[styles.row, settings.language === language && styles.on]}
-        >
-          <Text style={styles.text}>
-            {language === 'system'
-              ? t('settings.system')
-              : language === 'ru'
-                ? t('settings.russian')
-                : t('settings.english')}
-          </Text>
-        </Pressable>
-      ))}
+      {(['system', 'ru', 'en'] as const).map((language) => {
+        const name =
+          language === 'system'
+            ? t('settings.system')
+            : language === 'ru'
+              ? t('settings.russian')
+              : t('settings.english');
+        const selected = settings.language === language;
+        return (
+          <Pressable
+            key={language}
+            accessibilityRole="radio"
+            accessibilityLabel={`${name}${selected ? `, ${t('a11y.selected')}` : ''}`}
+            accessibilityState={{ selected, checked: selected }}
+            onPress={() => settings.update({ language })}
+            style={[styles.row, selected && styles.on]}
+          >
+            <Text style={styles.text}>
+              {selected ? '✓ ' : ''}
+              {name}
+            </Text>
+          </Pressable>
+        );
+      })}
+      <PrimaryButton label={t('menu.demo')} onPress={() => router.push('/demo')} />
       <PrimaryButton label={t('common.back')} onPress={() => router.back()} />
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
-    flex: 1,
+    flexGrow: 1,
     backgroundColor: colors.feltDeep,
     padding: 24,
     gap: 10,

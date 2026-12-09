@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { memo, useEffect } from 'react';
-import { Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -98,6 +98,8 @@ function CardComponent({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={selected ? `${label}, ${t('a11y.selected')}` : label}
+      accessibilityHint={onPress ? t('a11y.cardHint') : undefined}
+      accessibilityState={{ selected, disabled: Boolean(disabled || !onPress) }}
       disabled={disabled || !onPress}
       onPress={onPress}
       style={({ pressed }) => [
@@ -108,6 +110,15 @@ function CardComponent({
     >
       <Animated.View style={[styles.card, { width, height }, selected && styles.selected, cardStyle]}>
         <Image source={source} style={styles.image} contentFit="cover" />
+        {selected ? (
+          <View
+            style={styles.badge}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <Text style={styles.badgeText}>✓</Text>
+          </View>
+        ) : null}
       </Animated.View>
       {special ? (
         <CardEffect
@@ -145,5 +156,22 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.9,
+  },
+  badge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: colors.cream,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: {
+    color: colors.ink,
+    fontSize: 13,
+    fontWeight: '800',
+    lineHeight: 16,
   },
 });

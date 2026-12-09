@@ -132,7 +132,11 @@
     "avatar": "Игрок {{name}}, карт: {{count}}",
     "pile": "Стопка, карт: {{count}}",
     "selected": "выбрана",
-    "revealChoice": "Рубашка {{index}} последнего хода"
+    "revealChoice": "Рубашка {{index}} последнего хода",
+    "currentPlayer": "ходит сейчас",
+    "cardHint": "Двойное касание выбирает карту",
+    "winner": "Победитель: {{name}}",
+    "loser": "Проигравший: {{name}}"
   },
   "common": {
     "back": "Назад",

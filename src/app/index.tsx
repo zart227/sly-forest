@@ -23,7 +23,9 @@ export default function MenuScreen() {
 
   return (
     <View style={styles.screen}>
-      <Text style={styles.title}>{t('menu.title')}</Text>
+      <Text style={styles.title} accessibilityRole="header">
+        {t('menu.title')}
+      </Text>
       <Text style={styles.stats}>
         {stats.games}/{stats.wins}
       </Text>
@@ -42,7 +44,6 @@ export default function MenuScreen() {
         <PrimaryButton label={t('menu.tutorial')} onPress={() => router.push('/tutorial')} />
         <PrimaryButton label={t('menu.rules')} onPress={() => router.push('/rules')} />
         <PrimaryButton label={t('menu.settings')} onPress={() => router.push('/settings')} />
-        <PrimaryButton label={t('menu.demo')} onPress={() => router.push('/demo')} />
       </View>
     </View>
   );

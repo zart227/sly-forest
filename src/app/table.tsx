@@ -231,7 +231,7 @@ export default function TableScreen() {
             <Pile pile={state.pile} width={size.width} height={size.height} />
           </Animated.View>
         </View>
-        <Text style={styles.hint}>
+        <Text style={styles.hint} accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.8}>
           {canAct ? t('table.yourTurn') : t('table.botTurn')}
           {errorCode ? ` · ${t(`errors.${errorCode}`)}` : ''}
         </Text>
@@ -263,15 +263,21 @@ export default function TableScreen() {
                 key={animal}
                 accessibilityRole="button"
                 accessibilityLabel={t(`animals.${animal}`)}
+                accessibilityState={{ selected: claim === animal }}
                 onPress={() => setClaim(animal)}
                 style={[styles.claimChip, claim === animal && styles.claimOn]}
               >
-                <Text style={styles.claimText}>{t(`animals.${animal}`)}</Text>
+                <Text style={styles.claimText} maxFontSizeMultiplier={1.8}>
+                  {claim === animal ? '✓ ' : ''}
+                  {t(`animals.${animal}`)}
+                </Text>
               </Pressable>
             ))}
           </ScrollView>
         ) : null}
-        <Text style={styles.count}>{t('table.count', { min, max })}</Text>
+        <Text style={styles.count} maxFontSizeMultiplier={1.8}>
+          {t('table.count', { min, max })}
+        </Text>
         {choosingReveal ? (
           <View style={styles.revealPick}>
             <Text style={styles.hint}>{t('table.pickReveal')}</Text>
@@ -455,10 +461,12 @@ const styles = StyleSheet.create({
   },
   claimChip: {
     minHeight: hitSize,
+    minWidth: 64,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: colors.cream,
     paddingHorizontal: 12,
+    paddingVertical: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -467,6 +475,7 @@ const styles = StyleSheet.create({
   },
   claimText: {
     color: colors.cream,
+    textAlign: 'center',
   },
   cover: {
     flex: 1,

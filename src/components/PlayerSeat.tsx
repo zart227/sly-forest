@@ -53,18 +53,25 @@ function PlayerSeatComponent({ name, cardCount, index, active }: Props) {
     transform: [{ scale: 1 + (scale - 1) * pulse.value }],
   }));
 
+  const baseLabel = t('a11y.avatar', { name, count: cardCount });
+  const label = active ? `${baseLabel}, ${t('a11y.currentPlayer')}` : baseLabel;
+
   return (
     <View
       accessibilityRole="image"
-      accessibilityLabel={t('a11y.avatar', { name, count: cardCount })}
+      accessibilityLabel={label}
+      accessibilityState={{ selected: Boolean(active) }}
       style={styles.wrap}
     >
       <Animated.View pointerEvents="none" style={[styles.ring, ringStyle]} />
+      {active ? <View style={styles.dot} pointerEvents="none" /> : null}
       <Image source={avatar} style={styles.avatar} contentFit="cover" />
-      <Text style={styles.name} numberOfLines={1}>
+      <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.8}>
         {name}
       </Text>
-      <Text style={styles.count}>{t('table.cards', { count: cardCount })}</Text>
+      <Text style={styles.count} maxFontSizeMultiplier={1.8}>
+        {t('table.cards', { count: cardCount })}
+      </Text>
     </View>
   );
 }
@@ -89,6 +96,15 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 2,
     borderColor: colors.ember,
+  },
+  dot: {
+    position: 'absolute',
+    top: 6,
+    right: 8,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.ember,
   },
   avatar: {
     width: 52,

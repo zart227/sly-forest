@@ -53,7 +53,9 @@ export default function ResultsScreen() {
           />
         </View>
       ) : null}
-      <Text style={styles.title}>{t('results.title')}</Text>
+      <Text style={styles.title} accessibilityRole="header">
+        {t('results.title')}
+      </Text>
       <View style={styles.players}>
         <View style={styles.player}>
           <View style={styles.crown} pointerEvents="none">
@@ -61,7 +63,13 @@ export default function ResultsScreen() {
           </View>
           <BounceView active>
             {winnerAvatar ? (
-              <Image source={winnerAvatar} style={[styles.avatar, styles.winnerAvatar]} contentFit="cover" />
+              <Image
+                source={winnerAvatar}
+                style={[styles.avatar, styles.winnerAvatar]}
+                contentFit="cover"
+                accessibilityRole="image"
+                accessibilityLabel={t('a11y.winner', { name: winner?.name ?? '' })}
+              />
             ) : null}
           </BounceView>
           <Text style={styles.line}>{t('results.winner', { name: winner?.name ?? '' })}</Text>
@@ -75,7 +83,15 @@ export default function ResultsScreen() {
               loop
             />
           </View>
-          {loserAvatar ? <Image source={loserAvatar} style={styles.avatar} contentFit="cover" /> : null}
+          {loserAvatar ? (
+            <Image
+              source={loserAvatar}
+              style={styles.avatar}
+              contentFit="cover"
+              accessibilityRole="image"
+              accessibilityLabel={t('a11y.loser', { name: loser?.name ?? '' })}
+            />
+          ) : null}
           <Text style={styles.line}>{t('results.loser', { name: loser?.name ?? '' })}</Text>
         </View>
       </View>

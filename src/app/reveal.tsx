@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { animationConfig } from '@/animations/animationConfig';
@@ -72,7 +72,8 @@ export default function RevealScreen() {
     const settings = useSettings.getState();
     playSound(matched ? 'honest' : 'caught', settings);
     haptic(matched ? 'light' : 'heavy', settings);
-  }, [challenge, matched, stage]);
+    AccessibilityInfo.announceForAccessibility(matched ? t('reveal.honest') : t('reveal.caught'));
+  }, [challenge, matched, stage, t]);
 
   useEffect(() => {
     if (stage !== 'taking') {
@@ -117,7 +118,9 @@ export default function RevealScreen() {
   return (
     <ScreenFade style={styles.screen}>
       {stage === 'flip' ? null : (
-        <Text style={styles.title}>{matched ? t('reveal.honest') : t('reveal.caught')}</Text>
+        <Text style={styles.title} accessibilityRole="header">
+          {matched ? t('reveal.honest') : t('reveal.caught')}
+        </Text>
       )}
       <View style={styles.cardArea} onLayout={(event) => setCardBox(event.nativeEvent.layout)}>
         <ShakeView active={stage === 'result' && !matched} style={styles.cardShake}>

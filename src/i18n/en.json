@@ -132,7 +132,11 @@
     "avatar": "Player {{name}}, cards {{count}}",
     "pile": "Pile, {{count}} cards",
     "selected": "selected",
-    "revealChoice": "Last play card {{index}}"
+    "revealChoice": "Last play card {{index}}",
+    "currentPlayer": "taking a turn now",
+    "cardHint": "Double tap to select the card",
+    "winner": "Winner: {{name}}",
+    "loser": "Loser: {{name}}"
   },
   "common": {
     "back": "Back",
