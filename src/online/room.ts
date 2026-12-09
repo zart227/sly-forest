@@ -190,6 +190,7 @@ export async function createRoom(input: CreateRoomInput): Promise<RoomOutcome> {
     seats: [hostSeat],
     createdAt: input.now,
     finishedAt: null,
+    botStepAt: null,
   };
   return success(room, key, input.actorUserId, null);
 }

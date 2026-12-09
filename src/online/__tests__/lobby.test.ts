@@ -200,6 +200,7 @@ describe('takeCode', () => {
       sealed: null,
       createdAt: 0,
       finishedAt: null,
+      botStepAt: null,
       seats: [
         {
           slot: 0,

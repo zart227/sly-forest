@@ -22,6 +22,7 @@ function lobbyRoom(): RoomRecord {
     sealed: null,
     createdAt: 0,
     finishedAt: null,
+    botStepAt: null,
     seats: [
       {
         slot: 0,
@@ -63,6 +64,7 @@ function roomFor(state: ReturnType<typeof createGame>): RoomRecord {
     sealed: 'cipher',
     createdAt: 0,
     finishedAt: null,
+    botStepAt: null,
     seats: state.players.map((player, slot) => ({
       slot,
       userId: slot === 0 ? 'ann' : null,

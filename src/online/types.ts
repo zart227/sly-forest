@@ -47,6 +47,7 @@ export type RoomRecord = {
   readonly seats: readonly Seat[];
   readonly createdAt: number;
   readonly finishedAt: number | null;
+  readonly botStepAt: number | null;
 };
 
 export type PublicSeat = {
