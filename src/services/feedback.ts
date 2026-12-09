@@ -1,59 +1,110 @@
-import { createAudioPlayer } from 'expo-audio';
+import { createAudioPlayer, preload, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
 
+import { animationConfig } from '@/animations/animationConfig';
 import { sounds, type SoundName } from '@/assets';
 import type { Settings } from '@/store/types';
 
-type Clip = {
-  play: () => void;
-  pause: () => void;
-  seekTo?: (seconds: number) => Promise<void> | void;
-  loop?: boolean;
-  remove?: () => void;
-};
+const players = new Map<SoundName, AudioPlayer>();
+let audioModeReady = false;
+let musicEnabled = false;
 
-const clips = new Map<SoundName, Clip>();
-let music: Clip | null = null;
+function ensureAudioMode(): void {
+  if (audioModeReady) {
+    return;
+  }
+  audioModeReady = true;
+  void setAudioModeAsync({
+    playsInSilentMode: true,
+    shouldPlayInBackground: false,
+    interruptionMode: 'mixWithOthers',
+  }).catch(() => undefined);
+  for (const name of Object.keys(sounds) as SoundName[]) {
+    if (name !== 'music') {
+      void preload(sounds[name]).catch(() => undefined);
+    }
+  }
+}
 
-function createClip(name: SoundName): Clip | null {
+function playerFor(name: SoundName): AudioPlayer | null {
+  const existing = players.get(name);
+  if (existing) {
+    return existing;
+  }
   try {
-    return createAudioPlayer(sounds[name]) as Clip;
+    const created = createAudioPlayer(sounds[name]);
+    created.loop = name === 'music';
+    created.volume =
+      name === 'music' ? animationConfig.audio.musicVolume : animationConfig.audio.effectsVolume;
+    players.set(name, created);
+    return created;
   } catch {
     return null;
   }
 }
 
 export function playSound(name: SoundName, settings: Settings): void {
-  const allowed = name === 'music' ? settings.music : settings.sound;
-  if (!allowed) {
+  if (name === 'music') {
+    syncMusic(settings);
     return;
   }
-  const existing = clips.get(name) ?? createClip(name);
-  if (!existing) {
+  if (!settings.sound) {
     return;
   }
-  clips.set(name, existing);
-  void existing.seekTo?.(0);
-  existing.play();
+  ensureAudioMode();
+  const clip = playerFor(name);
+  if (!clip) {
+    return;
+  }
+  clip
+    .seekTo(0)
+    .then(() => clip.play())
+    .catch(() => undefined);
 }
 
 export function syncMusic(settings: Settings): void {
+  musicEnabled = settings.music;
   if (!settings.music) {
-    music?.pause();
+    players.get('music')?.pause();
     return;
   }
-  music = music ?? createClip('music');
-  if (!music) {
-    return;
+  ensureAudioMode();
+  const clip = playerFor('music');
+  if (clip && !clip.playing) {
+    clip.play();
   }
-  music.loop = true;
-  music.play();
 }
 
-export function haptic(kind: 'light' | 'heavy', settings: Settings): void {
+/** Пауза музыки, когда приложение уходит в фон. */
+export function suspendAudio(): void {
+  players.get('music')?.pause();
+}
+
+/** Возврат музыки, если она включена в настройках. */
+export function resumeAudio(): void {
+  if (!musicEnabled) {
+    return;
+  }
+  const clip = playerFor('music');
+  if (clip && !clip.playing) {
+    clip.play();
+  }
+}
+
+export function initFeedback(settings: Settings): void {
+  ensureAudioMode();
+  syncMusic(settings);
+}
+
+export function haptic(kind: 'light' | 'medium' | 'heavy', settings: Settings): void {
   if (!settings.haptics) {
     return;
   }
-  const style = kind === 'heavy' ? Haptics.ImpactFeedbackStyle.Heavy : Haptics.ImpactFeedbackStyle.Light;
+  const style =
+    kind === 'heavy'
+      ? Haptics.ImpactFeedbackStyle.Heavy
+      : kind === 'medium'
+        ? Haptics.ImpactFeedbackStyle.Medium
+        : Haptics.ImpactFeedbackStyle.Light;
   void Haptics.impactAsync(style).catch(() => undefined);
 }

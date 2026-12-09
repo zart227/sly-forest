@@ -1,49 +1,197 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { effects } from '@/assets';
+import { animationConfig } from '@/animations/animationConfig';
+import { overlaySize } from '@/animations/motion';
+import { effects, type SoundName } from '@/assets';
+import { Card } from '@/components/Card';
+import { CardEffect } from '@/components/effects/CardEffect';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { SpriteSheetPlayer } from '@/components/SpriteSheetPlayer';
-import { animationConfig } from '@/animations/animationConfig';
-import { colors } from '@/theme';
+import type { Card as EngineCard } from '@/engine';
+import { haptic, playSound } from '@/services/feedback';
+import { useSettings } from '@/store/settingsStore';
+import { colors, hitSize } from '@/theme';
 
-const demos = [
-  ['deal', effects.dust, animationConfig.deal.flightMs],
-  ['fan', effects.glow, animationConfig.hand.liftMs],
-  ['place', effects.dust, animationConfig.place.flightMs],
-  ['claim', effects.glow, animationConfig.claim.durationMs],
-  ['tension', effects.magnifier, animationConfig.tension.shakeMs],
-  ['flip', effects.swoosh, animationConfig.flip.durationMs],
-  ['caught', effects.caught, animationConfig.caught.shakeMs],
-  ['honest', effects.honest, animationConfig.honest.durationMs],
-  ['swoosh', effects.swoosh, animationConfig.swoosh.flightMs],
-  ['quad', effects.quad, animationConfig.quad.holdMs],
-  ['turn', effects.glow, animationConfig.turn.pulseMs],
-  ['chameleon', effects.chameleon, animationConfig.specials.cycleMs],
-  ['sleep', effects.sleep, animationConfig.specials.cycleMs],
-  ['magnifier', effects.magnifier, animationConfig.specials.cycleMs],
-  ['win', effects.confetti, animationConfig.win.confettiMs],
-  ['lose', effects.cloud, animationConfig.lose.durationMs],
-  ['button', effects.glow, animationConfig.button.durationMs],
-] as const;
+type DemoItem = {
+  key: string;
+  source: number;
+  duration: number;
+  kind: 'card' | 'burst';
+  sound: SoundName;
+  loop?: boolean;
+  haptic?: 'light' | 'heavy';
+};
+
+const items: readonly DemoItem[] = [
+  {
+    key: 'glow',
+    source: effects.glow,
+    duration: animationConfig.glow.durationMs,
+    kind: 'card',
+    sound: 'flip',
+    loop: true,
+  },
+  {
+    key: 'chameleon',
+    source: effects.chameleon,
+    duration: animationConfig.specials.cycleMs,
+    kind: 'card',
+    sound: 'quad',
+    loop: true,
+  },
+  {
+    key: 'caught',
+    source: effects.caught,
+    duration: animationConfig.caught.spriteMs,
+    kind: 'burst',
+    sound: 'caught',
+    haptic: 'heavy',
+  },
+  {
+    key: 'honest',
+    source: effects.honest,
+    duration: animationConfig.honest.spriteMs,
+    kind: 'burst',
+    sound: 'honest',
+    haptic: 'light',
+  },
+  {
+    key: 'dust',
+    source: effects.dust,
+    duration: animationConfig.place.dustMs,
+    kind: 'burst',
+    sound: 'place',
+  },
+  {
+    key: 'swoosh',
+    source: effects.swoosh,
+    duration: animationConfig.swoosh.flightMs,
+    kind: 'burst',
+    sound: 'swoosh',
+  },
+  {
+    key: 'quad',
+    source: effects.quad,
+    duration: animationConfig.quad.holdMs,
+    kind: 'burst',
+    sound: 'quad',
+  },
+  {
+    key: 'magnifier',
+    source: effects.magnifier,
+    duration: animationConfig.specials.cycleMs,
+    kind: 'burst',
+    sound: 'flip',
+  },
+  {
+    key: 'crown',
+    source: effects.crown,
+    duration: animationConfig.win.crownMs,
+    kind: 'burst',
+    sound: 'win',
+  },
+  {
+    key: 'cloud',
+    source: effects.cloud,
+    duration: animationConfig.lose.durationMs,
+    kind: 'burst',
+    sound: 'lose',
+    loop: true,
+  },
+  {
+    key: 'confetti',
+    source: effects.confetti,
+    duration: animationConfig.confetti.durationMs,
+    kind: 'burst',
+    sound: 'win',
+    loop: true,
+  },
+];
+
+const demoCard: EngineCard = { id: 'demo', kind: 'animal', animal: 'fox' };
 
 export default function DemoScreen() {
   const { t } = useTranslation();
-  const [active, setActive] = useState<(typeof demos)[number] | null>(null);
+  const { width } = useWindowDimensions();
+  const settings = useSettings();
+  const [activeKey, setActiveKey] = useState(items[0]?.key ?? 'glow');
+  const [playKey, setPlayKey] = useState(0);
+  const active = useMemo(() => items.find((item) => item.key === activeKey) ?? items[0], [activeKey]);
+  const burstSize = Math.min(240, width - 96);
+  const cardSlot = overlaySize(180);
+
+  const preview = useMemo(() => {
+    if (!active) {
+      return null;
+    }
+    if (active.kind === 'card') {
+      return (
+        <View style={[styles.cardSlot, { width: cardSlot, height: cardSlot }]}>
+          <Card card={demoCard} width={120} height={180} />
+          <CardEffect
+            source={active.source}
+            cardHeight={180}
+            duration={active.duration}
+            loop={active.loop}
+            playKey={playKey}
+          />
+        </View>
+      );
+    }
+    return (
+      <SpriteSheetPlayer
+        source={active.source}
+        size={burstSize}
+        duration={active.duration}
+        loop={active.loop}
+        playKey={playKey}
+      />
+    );
+  }, [active, burstSize, cardSlot, playKey]);
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       <Text style={styles.title}>{t('demo.title')}</Text>
-      {active ? (
-        <View style={styles.preview}>
-          <SpriteSheetPlayer source={active[1]} duration={active[2]} loop={active[0] === 'win'} />
-        </View>
-      ) : null}
-      {demos.map((item) => (
-        <PrimaryButton key={item[0]} label={t(`demo.${item[0]}`)} onPress={() => setActive(item)} />
-      ))}
+      <View style={styles.stage}>{preview}</View>
+      <View style={styles.grid}>
+        {items.map((item) => (
+          <PrimaryButton
+            key={item.key}
+            label={t(`demo.${item.key}`)}
+            onPress={() => {
+              setActiveKey(item.key);
+              setPlayKey((value) => value + 1);
+              playSound(item.sound, settings);
+              if (item.haptic) {
+                haptic(item.haptic, settings);
+              }
+            }}
+          />
+        ))}
+      </View>
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityState={{ checked: settings.reduceMotion }}
+        onPress={() => settings.update({ reduceMotion: !settings.reduceMotion })}
+        style={[styles.row, settings.reduceMotion && styles.on]}
+      >
+        <Text style={styles.rowText}>
+          {t('settings.motion')}: {settings.reduceMotion ? t('common.on') : t('common.off')}
+        </Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityState={{ checked: settings.music }}
+        onPress={() => settings.update({ music: !settings.music })}
+        style={[styles.row, settings.music && styles.on]}
+      >
+        <Text style={styles.rowText}>
+          {t('settings.music')}: {settings.music ? t('common.on') : t('common.off')}
+        </Text>
+      </Pressable>
       <PrimaryButton label={t('common.back')} onPress={() => router.back()} />
     </ScrollView>
   );
@@ -54,15 +202,42 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     backgroundColor: colors.feltDeep,
     padding: 24,
-    gap: 10,
+    gap: 12,
   },
   title: {
     color: colors.cream,
     fontSize: 28,
     fontWeight: '700',
   },
-  preview: {
+  stage: {
+    minHeight: 260,
     alignItems: 'center',
-    paddingVertical: 12,
+    justifyContent: 'center',
+  },
+  cardSlot: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    justifyContent: 'center',
+  },
+  row: {
+    minHeight: hitSize,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.cream,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  on: {
+    backgroundColor: colors.ember,
+    borderColor: colors.ember,
+  },
+  rowText: {
+    color: colors.cream,
+    fontWeight: '600',
   },
 });

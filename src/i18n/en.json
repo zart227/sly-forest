@@ -118,7 +118,12 @@
     "magnifier": "Raven",
     "win": "Win",
     "lose": "Loss",
-    "button": "Button"
+    "button": "Button",
+    "glow": "Card glow",
+    "dust": "Dust",
+    "crown": "Crown",
+    "cloud": "Cloud",
+    "confetti": "Confetti"
   },
   "a11y": {
     "card": "Card {{name}}",
