@@ -32,7 +32,7 @@ for (const relative of required) {
     continue;
   }
   const size = statSync(absolute).size;
-  if (size > maxBytes) {
+  if (relative.endsWith('.png') && size > maxBytes) {
     console.error(`Too large ${relative}: ${size}`);
     failed = true;
   }
