@@ -72,3 +72,6 @@ example
 # local worktrees and agent progress
 .worktrees/
 .superpowers/
+
+# supabase CLI local state
+supabase/.temp/
