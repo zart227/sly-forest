@@ -15,5 +15,9 @@
 | [art/ui.md](art/ui.md) | Аватарки, фон стола, оживление аватарок |
 | [art/effects.md](art/effects.md) | Спрайт-листы спецэффектов |
 | [art/sounds.md](art/sounds.md) | Промты звуков и музыки |
+| [QA.md](QA.md) | Ручная проверка перед релизом |
+| [privacy.md](privacy.md) | Черновик политики конфиденциальности |
+| [store-copy.md](store-copy.md) | Тексты для App Store и Google Play |
+| [store-checklist.md](store-checklist.md) | Идентификаторы, сборки, скриншоты и анкеты магазинов |
 
 Картинки кладутся в `assets/cards/`, `assets/ui/`, `assets/avatars/`, `assets/effects/`. Звуки — в `assets/sounds/`. Подключаются они одним файлом `src/assets.ts`.

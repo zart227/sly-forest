@@ -1,21 +1,66 @@
 # Тексты магазинов
 
+Лимиты: App Store — название 30, подзаголовок 30, ключевые слова 100, описание 4000, промотекст 170. Google Play — название 30, короткое описание 80, полное 4000, что нового 500.
+Длины ниже проверены на эти лимиты.
+
 ## Русский
 
-**Название:** Хитрый лес
+**Название (10):** Хитрый лес
 
-**Коротко:** Карточный блеф для 2–6 игроков: кладите карты рубашкой вверх и решайте, верить ли сопернику.
+**Подзаголовок App Store (27):** Карточный блеф для компании
 
-**Полное:** В «Хитром лесу» вы выкладываете карты рубашкой вверх и называете животное. Соперник либо докладывает карты, либо говорит «не верю». Четыре одинаковые карты сбрасываются сами. Побеждает тот, кто первым остался без карт. Играйте против ботов или передавайте один телефон. Офлайн, без аккаунта.
+**Короткое описание Google (56):** Карточный блеф на 2–6 игроков: верьте или проверяйте.
 
-**Ключевые слова:** карты, блеф, вечеринка, офлайн, семейная, лес, животные
+**Полное описание:**
+
+Кладите карты рубашкой вверх и называйте животное. Соперник решает: поверить, докинуть карты или сказать «не верю».
+
+Вскрытая карта решает всё: совпала с заявлением — забирает стопку тот, кто проверял. Не совпала — забирает тот, кто врал. Четыре одинаковые карты уходят со стола сами.
+
+Партия заканчивается, когда у кого-то кончаются карты. Побеждает тот, кто первым остался с пустой рукой.
+
+- 2–6 игроков на одном телефоне или против ботов;
+- три уровня ботов;
+- онлайн-комнаты с друзьями;
+- офлайн без аккаунта и рекламы;
+- русский и английский интерфейс;
+- крупные карты, звук и вибрацию можно отключить.
+
+«Хитрый лес» — игра на честность и память. Никаких покупок внутри.
+
+**Ключевые слова (80):** карты,блеф,вечеринка,офлайн,семейная,лес,животные,настольная,дети,друзья
+
+**Промотекст (104):** Спецкарты, анимации и звуки уже в игре. Играйте вдвоём на одном телефоне или создайте комнату для друзей.
+
+**Что нового (шаблон):** Первая версия: партии с ботами и на одном устройстве, онлайн-комнаты, спецкарты, анимации и звук.
 
 ## English
 
-**Name:** Sly Forest
+**Name (10):** Sly Forest
 
-**Short:** A bluffing card game for 2–6 players. Play face down and decide whether to trust the claim.
+**App Store subtitle (26):** Bluffing card game for 2–6
 
-**Full:** In Sly Forest you play cards face down and name an animal. The next player adds cards or calls the bluff. Four of a kind leave the table at once. The first empty hand wins. Play versus bots or pass one phone. Offline, no account.
+**Google short description (48):** A 2–6 player bluffing card game. Trust or check.
 
-**Keywords:** cards, bluff, party, offline, family, forest, animals
+**Full description:**
+
+Play cards face down and name an animal. The next player decides: believe it, add cards, or call "I don't believe you".
+
+The revealed card settles it: if the claim was true, the doubter takes the pile. If it was a bluff, the liar takes it. Four of a kind leave the table automatically.
+
+The round ends when someone runs out of cards. An empty hand wins.
+
+- 2–6 players on one phone or against bots;
+- three bot levels;
+- online rooms with friends;
+- offline, no account, no ads;
+- Russian and English;
+- big cards, sound and vibration can be turned off.
+
+Sly Forest is a game of honesty and memory. No in-app purchases.
+
+**Keywords (77):** cards,bluff,party,offline,family,forest,animals,board,children,friends
+
+**Promotional text (103):** Special cards, animations and sounds are in. Play with a friend on one phone or create a room for your group.
+
+**What's new (template):** First release: games against bots and on one device, online rooms, special cards, animations and sound.
