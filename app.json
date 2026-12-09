@@ -9,11 +9,11 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/images/icon.png",
-      "bundleIdentifier": "com.slyforest.app",
+      "bundleIdentifier": "com.artsoft.slyforest",
       "buildNumber": "1"
     },
     "android": {
-      "package": "com.slyforest.app",
+      "package": "com.artsoft.slyforest",
       "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#1E4D3A",

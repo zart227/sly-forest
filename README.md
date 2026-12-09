@@ -34,4 +34,4 @@ npm run simulate
 - [docs/privacy.md](docs/privacy.md) — черновик политики
 - [docs/store-copy.md](docs/store-copy.md) — тексты магазинов
 
-Bundle id сейчас `com.slyforest.app`. Перед релизом замените на `com.<ник>.slyforest`.
+Bundle id `com.artsoft.slyforest` задан в `app.json` для iOS и Android. После первой публикации он не меняется.

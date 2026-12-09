@@ -64,3 +64,9 @@ Sly Forest is a game of honesty and memory. No in-app purchases.
 **Promotional text (103):** Special cards, animations and sounds are in. Play with a friend on one phone or create a room for your group.
 
 **What's new (template):** First release: games against bots and on one device, online rooms, special cards, animations and sound.
+
+## Реквизиты
+
+**Продавец в магазинах:** ArtSoft LLC
+**Копирайт:** © 2026 ArtSoft LLC
+**Bundle id:** `com.artsoft.slyforest` (iOS и Android)
