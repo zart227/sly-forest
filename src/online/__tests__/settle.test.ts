@@ -247,6 +247,41 @@ describe('settle', () => {
     }
   });
 
+  it('bumps the version when the next player is still a bot', async () => {
+    const gone = await leaveRoom(room, { actorUserId: 'guest', key, now });
+    if (!gone.ok || !gone.room.sealed) {
+      throw new Error('sealed');
+    }
+    const opened = await openState(gone.room.sealed, key, gone.room.id, gone.room.version);
+    if (!opened) {
+      throw new Error('open');
+    }
+    const index = opened.players.findIndex((player) => player.id === 's1');
+    const sealed = await sealState(
+      {
+        ...opened,
+        currentPlayerIndex: index,
+        players: opened.players.map((player) => ({ ...player, isBot: true, botLevel: 'medium' as const })),
+      },
+      key,
+      gone.room.id,
+      gone.room.version,
+    );
+    const turned: RoomRecord = { ...gone.room, sealed };
+    const stepped = await runBotStep(turned, key, now, (_level, next) => {
+      const card = next.hand[0];
+      if (!card || card.kind !== 'animal') {
+        throw new Error('card');
+      }
+      return { type: 'play', playerId: 's1', cardIds: [card.id], claim: card.animal };
+    });
+    expect(stepped.ok).toBe(true);
+    if (stepped.ok) {
+      expect(stepped.botPending).toBe(true);
+      expect(stepped.room.version).toBe(turned.version + 1);
+    }
+  });
+
   it('marks a bot move that ends the match finished without a later human action', async () => {
     const ready = await botAboutToAccept(room, key);
     const finishedAt = now + 4_000;
