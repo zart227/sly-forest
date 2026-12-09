@@ -15,7 +15,7 @@ export type LockedRoom = {
   readonly fresh: RoomRecord;
   write(basis: RoomRecord, next: RoomRecord): Promise<WriteResult>;
   remove(): Promise<void>;
-  touchBotStep(at: number): Promise<void>;
+  touchBotStep(at: number | null): Promise<void>;
 };
 
 function denoEnv(name: string): string | undefined {
@@ -540,10 +540,10 @@ export class RoomStore {
     await tx`delete from private.rooms where id = ${id}`;
   }
 
-  private async touchBotStepLocked(tx: postgres.TransactionSql, id: string, at: number): Promise<void> {
+  private async touchBotStepLocked(tx: postgres.TransactionSql, id: string, at: number | null): Promise<void> {
     await tx`
       update private.rooms
-      set bot_step_at = ${toDate(at)}
+      set bot_step_at = ${toNullableDate(at)}
       where id = ${id}
     `;
   }

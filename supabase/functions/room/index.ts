@@ -8,6 +8,7 @@ import {
   addBot,
   applyRoomAction,
   canStartBotLoop,
+  nextBotStepAt,
   createRoom,
   heartbeat,
   joinRoom,
@@ -446,25 +447,43 @@ function defer(work: Promise<void>): void {
   void work.catch(logError);
 }
 
+async function releaseBotStep(ctx: LockedRoom): Promise<void> {
+  if (ctx.fresh.botStepAt !== null) {
+    await ctx.touchBotStep(null);
+  }
+}
+
+async function releaseBotStepById(roomId: string): Promise<void> {
+  await store().withLock(roomId, async (ctx) => {
+    await releaseBotStep(ctx);
+  });
+}
+
 async function runBots(roomId: string, key: string): Promise<void> {
   try {
     for (let step = 0; step < MAX_BOT_STEPS; step += 1) {
       await sleep(BOT_DELAY_MS);
       const judged = await store().withLock(roomId, async (ctx) => {
         if (ctx.fresh.status !== 'playing') {
-          return { stop: true as const, room: ctx.fresh };
+          await releaseBotStep(ctx);
+          return { stop: true as const, room: { ...ctx.fresh, botStepAt: null } };
         }
         const stepNow = Date.now();
         const played = await runBotStep(ctx.fresh, key, stepNow);
         const outcome: RoomOutcome = played.ok
-          ? { ...played, room: { ...played.room, botStepAt: stepNow } }
+          ? { ...played, room: { ...played.room, botStepAt: nextBotStepAt(played.botPending, stepNow) } }
           : played;
         const written = await persistInLock(ctx, ctx.fresh, outcome);
         if (written === 'conflict') {
           lockLost();
         }
         if (written === 'blocked') {
-          return { stop: true as const, room: ctx.fresh };
+          await releaseBotStep(ctx);
+          return { stop: true as const, room: { ...ctx.fresh, botStepAt: null } };
+        }
+        const chainContinues = outcome.ok && outcome.botPending;
+        if (!chainContinues && !(outcome.ok && written === 'saved')) {
+          await releaseBotStep(ctx);
         }
         return { stop: false as const, outcome, version: outcome.room?.version ?? ctx.fresh.version };
       });
@@ -489,6 +508,7 @@ async function runBots(roomId: string, key: string): Promise<void> {
       }
     }
     console.error('BotLoopLimit');
+    await releaseBotStepById(roomId);
     const latest = await store().loadById(roomId);
     if (latest) {
       await store().broadcast(latest.id, latest.version);
@@ -496,6 +516,7 @@ async function runBots(roomId: string, key: string): Promise<void> {
   } catch (error) {
     logError(error);
     try {
+      await releaseBotStepById(roomId);
       const latest = await store().loadById(roomId);
       if (latest) {
         await store().broadcast(latest.id, latest.version);
