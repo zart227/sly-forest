@@ -1,14 +1,21 @@
 import { Image } from 'expo-image';
 import { memo, useEffect } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 
-import { cardBack, cardFace } from '@/assets';
 import { animationConfig } from '@/animations/animationConfig';
 import { scaleDuration } from '@/animations/motion';
-import { useMotionScale } from '@/animations/useReduceMotion';
-import type { Card as EngineCard } from '@/engine';
+import { useFxEnabled, useMotionScale } from '@/animations/useReduceMotion';
+import { cardBack, cardFace, effects } from '@/assets';
+import { CardEffect } from '@/components/effects/CardEffect';
+import type { Card as EngineCard, SpecialKind } from '@/engine';
 import { colors, hitSize } from '@/theme';
 
 type Props = {
@@ -20,6 +27,18 @@ type Props = {
   onPress?: () => void;
   disabled?: boolean;
   accessibilityLabel?: string;
+};
+
+const specialEffect: Record<SpecialKind, number> = {
+  chameleon: effects.chameleon,
+  dormouse: effects.sleep,
+  raven: effects.magnifier,
+};
+
+const specialSway: Record<SpecialKind, number> = {
+  chameleon: 0,
+  dormouse: animationConfig.specials.swayDeg.dormouse,
+  raven: animationConfig.specials.swayDeg.raven,
 };
 
 function CardComponent({
@@ -34,17 +53,18 @@ function CardComponent({
 }: Props) {
   const { t } = useTranslation();
   const motionScale = useMotionScale();
+  const fx = useFxEnabled();
   const lift = useSharedValue(selected ? -animationConfig.hand.liftPx : 0);
+  const sway = useSharedValue(0);
   const source = faceDown || !card ? cardBack : cardFace(card);
+  const special = faceDown || card?.kind !== 'special' ? null : card.special;
+  const swayDeg = special ? specialSway[special] : 0;
   const label =
     accessibilityLabel ??
     (faceDown || !card
       ? t('a11y.back')
       : t('a11y.card', {
-          name:
-            card.kind === 'animal'
-              ? t(`animals.${card.animal}`)
-              : t(`specials.${card.special}`),
+          name: card.kind === 'animal' ? t(`animals.${card.animal}`) : t(`specials.${card.special}`),
         }));
 
   useEffect(() => {
@@ -55,8 +75,23 @@ function CardComponent({
     });
   }, [lift, motionScale, selected]);
 
-  const liftStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: lift.value }],
+  useEffect(() => {
+    sway.value = 0;
+    if (!special || !fx || swayDeg === 0) {
+      return;
+    }
+    sway.value = withRepeat(
+      withTiming(1, {
+        duration: scaleDuration(animationConfig.specials.cycleMs, motionScale),
+        easing: Easing.inOut(Easing.quad),
+      }),
+      -1,
+      true,
+    );
+  }, [fx, motionScale, sway, swayDeg, special]);
+
+  const cardStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: lift.value }, { rotate: `${sway.value * swayDeg}deg` }],
   }));
 
   return (
@@ -71,11 +106,18 @@ function CardComponent({
         pressed && styles.pressed,
       ]}
     >
-      <Animated.View
-        style={[styles.card, { width, height }, selected && styles.selected, liftStyle]}
-      >
+      <Animated.View style={[styles.card, { width, height }, selected && styles.selected, cardStyle]}>
         <Image source={source} style={styles.image} contentFit="cover" />
       </Animated.View>
+      {special ? (
+        <CardEffect
+          source={specialEffect[special]}
+          cardHeight={height}
+          duration={animationConfig.specials.cycleMs}
+          loop
+          playKey={special}
+        />
+      ) : null}
     </Pressable>
   );
 }

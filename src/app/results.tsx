@@ -5,6 +5,7 @@ import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { animationConfig } from '@/animations/animationConfig';
+import { useFxEnabled } from '@/animations/useReduceMotion';
 import { avatarList, effects } from '@/assets';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { SpriteSheetPlayer } from '@/components/SpriteSheetPlayer';
@@ -21,6 +22,7 @@ export default function ResultsScreen() {
   const startGame = useGame((store) => store.startGame);
   const leave = useGame((store) => store.leave);
   const [confetti, setConfetti] = useState(true);
+  const fx = useFxEnabled();
 
   useEffect(() => {
     const timer = setTimeout(() => setConfetti(false), animationConfig.win.confettiMs);
@@ -41,7 +43,7 @@ export default function ResultsScreen() {
 
   return (
     <ScreenFade style={styles.screen}>
-      {confetti ? (
+      {confetti && fx ? (
         <View style={styles.confetti} pointerEvents="none">
           <SpriteSheetPlayer
             source={effects.confetti}

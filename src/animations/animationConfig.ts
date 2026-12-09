@@ -14,7 +14,7 @@ export const animationConfig = {
   turn: { pulseMs: 800, scale: 1.1 },
   win: { confettiMs: 3000, bounceMs: 500, crownMs: 1500 },
   lose: { durationMs: 800 },
-  specials: { cycleMs: 1200 },
+  specials: { cycleMs: 1200, swayDeg: { dormouse: 2.5, raven: 4 } },
   button: { scale: 0.96, durationMs: 120 },
   screen: { durationMs: 250, shiftPx: 24 },
   glow: { durationMs: 800 },

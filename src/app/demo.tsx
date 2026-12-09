@@ -18,16 +18,17 @@ import { ShakeView } from '@/components/animations/ShakeView';
 import { TakePileLayer } from '@/components/animations/TakePileLayer';
 import { ScreenFade } from '@/components/animations/ScreenFade';
 import { CardEffect } from '@/components/effects/CardEffect';
-import type { Card as EngineCard } from '@/engine';
+import type { Card as EngineCard, SpecialKind } from '@/engine';
 import { haptic, playSound } from '@/services/feedback';
 import { useSettings } from '@/store/settingsStore';
 import { colors, hitSize } from '@/theme';
 
 type DemoItem = {
   key: string;
-  source: number;
+  source?: number;
   duration: number;
-  kind: 'card' | 'burst';
+  kind: 'card' | 'burst' | 'special';
+  special?: SpecialKind;
   sound: SoundName;
   loop?: boolean;
   haptic?: 'light' | 'heavy';
@@ -44,10 +45,26 @@ const items: readonly DemoItem[] = [
   },
   {
     key: 'chameleon',
-    source: effects.chameleon,
     duration: animationConfig.specials.cycleMs,
-    kind: 'card',
+    kind: 'special',
+    special: 'chameleon',
     sound: 'quad',
+    loop: true,
+  },
+  {
+    key: 'sleep',
+    duration: animationConfig.specials.cycleMs,
+    kind: 'special',
+    special: 'dormouse',
+    sound: 'turn',
+    loop: true,
+  },
+  {
+    key: 'magnifier',
+    duration: animationConfig.specials.cycleMs,
+    kind: 'special',
+    special: 'raven',
+    sound: 'flip',
     loop: true,
   },
   {
@@ -86,13 +103,6 @@ const items: readonly DemoItem[] = [
     duration: animationConfig.quad.holdMs,
     kind: 'burst',
     sound: 'quad',
-  },
-  {
-    key: 'magnifier',
-    source: effects.magnifier,
-    duration: animationConfig.specials.cycleMs,
-    kind: 'burst',
-    sound: 'flip',
   },
   {
     key: 'crown',
@@ -149,6 +159,20 @@ export default function DemoScreen() {
 
   const spritePreview = useMemo(() => {
     if (!active) {
+      return null;
+    }
+    if (active.kind === 'special' && active.special) {
+      return (
+        <View style={[styles.cardSlot, { width: cardSlot, height: cardSlot }]}>
+          <Card
+            card={{ id: `demo-${active.special}`, kind: 'special', special: active.special }}
+            width={120}
+            height={180}
+          />
+        </View>
+      );
+    }
+    if (!active.source) {
       return null;
     }
     if (active.kind === 'card') {
