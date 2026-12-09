@@ -62,7 +62,7 @@ assets/images/react-logo@3x.png
 assets/images/tutorial-web.png
 assets/images/tabIcons/
 
-# output of scripts/reset-project.js
+# leftover folder from the Expo starter reset
 example
 
 # generated native folders
