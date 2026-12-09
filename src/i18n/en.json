@@ -148,6 +148,7 @@
     "join": "Join",
     "code": "Code",
     "password": "Password",
+    "passwordHint": "6 digits",
     "name": "Name",
     "lobby": "Lobby",
     "addBot": "Add a bot",

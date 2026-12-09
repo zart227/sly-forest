@@ -11,8 +11,7 @@ import {
   MIN_SEATS,
   NAME_MAX,
   NAME_MIN,
-  PASSWORD_MAX,
-  PASSWORD_MIN,
+  PASSWORD_LENGTH,
   PBKDF2_ITERATIONS,
   STALE_MS,
 } from './constants';
@@ -106,7 +105,15 @@ function validName(name: string): string | null {
 }
 
 function validPassword(password: string): boolean {
-  return password.length >= PASSWORD_MIN && password.length <= PASSWORD_MAX;
+  if (password.length !== PASSWORD_LENGTH) {
+    return false;
+  }
+  for (const char of password) {
+    if (char < '0' || char > '9') {
+      return false;
+    }
+  }
+  return true;
 }
 
 function occupiedSlots(room: RoomRecord): readonly number[] {

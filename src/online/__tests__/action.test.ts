@@ -12,7 +12,7 @@ async function startedRoom(): Promise<{ room: RoomRecord; key: string }> {
     code: '000111',
     actorUserId: 'host',
     name: 'Ann',
-    password: 'forest',
+    password: '123456',
     specialCards: false,
     now,
     ...fast,
@@ -23,7 +23,7 @@ async function startedRoom(): Promise<{ room: RoomRecord; key: string }> {
   const joined = await joinRoom(created.room, {
     actorUserId: 'guest',
     name: 'Bo',
-    password: 'forest',
+    password: '123456',
     now,
     ...fast,
   });
@@ -166,7 +166,7 @@ describe('applyRoomAction', () => {
       code: '000222',
       actorUserId: 'host',
       name: 'Ann',
-      password: 'forest',
+      password: '123456',
       specialCards: false,
       now,
       ...fast,

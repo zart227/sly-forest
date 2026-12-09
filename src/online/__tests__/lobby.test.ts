@@ -22,7 +22,7 @@ async function hostRoom(): Promise<RoomRecord> {
     code: '000111',
     actorUserId: 'host',
     name: 'Ann',
-    password: 'forest',
+    password: '123456',
     specialCards: false,
     now,
     ...fast,
@@ -49,7 +49,7 @@ describe('lobby', () => {
       code: '000001',
       actorUserId: 'h',
       name: '  ',
-      password: 'forest',
+      password: '123456',
       specialCards: false,
       now,
     });
@@ -61,22 +61,20 @@ describe('lobby', () => {
     }
   });
 
-  it('rejects a join password outside 4 to 32 characters before counting a failure', async () => {
+  it('rejects a join password that is not 6 digits before counting a failure', async () => {
     const room = await hostRoom();
-    const short = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'abc', now, ...fast });
-    const long = await joinRoom(room, {
-      actorUserId: 'guest',
-      name: 'Bo',
-      password: 'a'.repeat(33),
-      now,
-      ...fast,
-    });
+    const short = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: '12345', now, ...fast });
+    const letters = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'abcdef', now, ...fast });
+    const long = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: '1234567', now, ...fast });
     expect(short.ok).toBe(false);
+    expect(letters.ok).toBe(false);
     expect(long.ok).toBe(false);
-    if (!short.ok && !long.ok) {
+    if (!short.ok && !letters.ok && !long.ok) {
       expect(short.error).toBe('room.badRequest');
+      expect(letters.error).toBe('room.badRequest');
       expect(long.error).toBe('room.badRequest');
       expect(short.room?.failedAttempts ?? room.failedAttempts).toBe(0);
+      expect(letters.room?.failedAttempts ?? room.failedAttempts).toBe(0);
       expect(long.room?.failedAttempts ?? room.failedAttempts).toBe(0);
     }
   });
@@ -87,7 +85,7 @@ describe('lobby', () => {
       const failed = await joinRoom(room, {
         actorUserId: 'guest',
         name: 'Bo',
-        password: 'nope',
+        password: '000000',
         now: now + attempt,
         ...fast,
       });
@@ -99,7 +97,7 @@ describe('lobby', () => {
     const locked = await joinRoom(room, {
       actorUserId: 'guest',
       name: 'Bo',
-      password: 'forest',
+      password: '123456',
       now: now + 5,
       ...fast,
     });
@@ -110,7 +108,7 @@ describe('lobby', () => {
     const again = await joinRoom(room, {
       actorUserId: 'guest',
       name: 'Bo',
-      password: 'forest',
+      password: '123456',
       now: now + 5 + 60_000,
       ...fast,
     });
@@ -130,7 +128,7 @@ describe('lobby', () => {
     const full = await joinRoom(room, {
       actorUserId: 'newbie',
       name: 'Cy',
-      password: 'forest',
+      password: '123456',
       now,
       ...fast,
     });
@@ -168,7 +166,7 @@ describe('lobby', () => {
       code: '000111',
       actorUserId: 'host',
       name: 'Ann',
-      password: 'forest',
+      password: '123456',
       specialCards: false,
       now,
       ...fast,
@@ -186,7 +184,7 @@ describe('lobby', () => {
     const late = await joinRoom(started.ok ? started.room : room, {
       actorUserId: 'new',
       name: 'Cy',
-      password: 'forest',
+      password: '123456',
       now,
       ...fast,
     });
@@ -205,7 +203,7 @@ describe('lobby version', () => {
 
   it('increments version when a guest joins the lobby', async () => {
     const room = await hostRoom();
-    const joined = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'forest', now, ...fast });
+    const joined = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: '123456', now, ...fast });
     expect(joined.ok).toBe(true);
     if (joined.ok) {
       expect(joined.room.version).toBe(room.version + 1);
@@ -215,7 +213,7 @@ describe('lobby version', () => {
 
   it('increments version when a wrong password is persisted', async () => {
     const room = await hostRoom();
-    const failed = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'nope', now, ...fast });
+    const failed = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: '000000', now, ...fast });
     expect(failed.ok).toBe(false);
     if (!failed.ok && failed.room) {
       expect(failed.room.failedAttempts).toBe(1);
@@ -247,7 +245,7 @@ describe('lobby version', () => {
 
   it('increments version when the host kicks a guest', async () => {
     const room = await hostRoom();
-    const joined = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'forest', now, ...fast });
+    const joined = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: '123456', now, ...fast });
     if (!joined.ok) {
       throw new Error('join');
     }
@@ -285,7 +283,7 @@ describe('lobby version', () => {
 
   it('increments version when a guest leaves the lobby', async () => {
     const room = await hostRoom();
-    const joined = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'forest', now, ...fast });
+    const joined = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: '123456', now, ...fast });
     if (!joined.ok) {
       throw new Error('join');
     }
@@ -320,7 +318,7 @@ describe('lobby version', () => {
       code: '000111',
       actorUserId: 'host',
       name: 'Ann',
-      password: 'forest',
+      password: '123456',
       specialCards: false,
       now,
       ...fast,
@@ -353,7 +351,7 @@ describe('lobby version', () => {
       const failed = await joinRoom(room, {
         actorUserId: 'guest',
         name: 'Bo',
-        password: 'nope',
+        password: '000000',
         now: now + attempt,
         ...fast,
       });
@@ -365,7 +363,7 @@ describe('lobby version', () => {
     const locked = await joinRoom(room, {
       actorUserId: 'guest',
       name: 'Bo',
-      password: 'forest',
+      password: '123456',
       now: now + 5,
       ...fast,
     });
@@ -378,14 +376,14 @@ describe('lobby version', () => {
 
   it('does not bump version when the same guest rejoins without a lobby change', async () => {
     const room = await hostRoom();
-    const joined = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: 'forest', now, ...fast });
+    const joined = await joinRoom(room, { actorUserId: 'guest', name: 'Bo', password: '123456', now, ...fast });
     if (!joined.ok) {
       throw new Error('join');
     }
     const again = await joinRoom(joined.room, {
       actorUserId: 'guest',
       name: 'Bo',
-      password: 'forest',
+      password: '123456',
       now,
       ...fast,
     });

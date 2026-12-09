@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { useTranslation } from 'react-i18next';
 
 import { PrimaryButton } from '@/components/PrimaryButton';
-import { CODE_LENGTH, NAME_MAX, PASSWORD_MAX } from '@/online/constants';
+import { CODE_LENGTH, NAME_MAX, PASSWORD_LENGTH } from '@/online/constants';
 import { callRoom } from '@/services/onlineApi';
 import { setLobbyPassword } from '@/services/onlineLobbyMemory';
 import { colors, hitSize } from '@/theme';
@@ -88,11 +88,13 @@ export default function OnlineScreen() {
         accessibilityLabel={t('online.name')}
       />
       <Text style={styles.label}>{t('online.password')}</Text>
+      <Text style={styles.hint}>{t('online.passwordHint')}</Text>
       <View style={styles.passwordRow}>
         <TextInput
           value={createPassword}
           onChangeText={setCreatePassword}
-          maxLength={PASSWORD_MAX}
+          maxLength={PASSWORD_LENGTH}
+          keyboardType="number-pad"
           secureTextEntry={!showCreatePassword}
           autoCapitalize="none"
           autoCorrect={false}
@@ -133,11 +135,13 @@ export default function OnlineScreen() {
         accessibilityLabel={t('online.code')}
       />
       <Text style={styles.label}>{t('online.password')}</Text>
+      <Text style={styles.hint}>{t('online.passwordHint')}</Text>
       <View style={styles.passwordRow}>
         <TextInput
           value={joinPassword}
           onChangeText={setJoinPassword}
-          maxLength={PASSWORD_MAX}
+          maxLength={PASSWORD_LENGTH}
+          keyboardType="number-pad"
           secureTextEntry={!showJoinPassword}
           autoCapitalize="none"
           autoCorrect={false}
@@ -190,6 +194,10 @@ const styles = StyleSheet.create({
   },
   label: {
     color: colors.moss,
+  },
+  hint: {
+    color: colors.moss,
+    fontSize: 14,
   },
   input: {
     minHeight: hitSize,

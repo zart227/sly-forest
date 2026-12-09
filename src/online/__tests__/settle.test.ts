@@ -40,7 +40,7 @@ async function startedRoom(): Promise<{ room: RoomRecord; key: string }> {
     code: '000111',
     actorUserId: 'host',
     name: 'Ann',
-    password: 'forest',
+    password: '123456',
     specialCards: false,
     now,
     ...fast,
@@ -51,7 +51,7 @@ async function startedRoom(): Promise<{ room: RoomRecord; key: string }> {
   const joined = await joinRoom(created.room, {
     actorUserId: 'guest',
     name: 'Bo',
-    password: 'forest',
+    password: '123456',
     now,
     ...fast,
   });
@@ -113,7 +113,7 @@ describe('settle', () => {
     const thief = await joinRoom(gone.ok ? gone.room : room, {
       actorUserId: 'thief',
       name: 'Cy',
-      password: 'forest',
+      password: '123456',
       now,
       iterations: 1_000,
     });
@@ -154,7 +154,7 @@ describe('settle', () => {
       code: '000222',
       actorUserId: 'host',
       name: 'Ann',
-      password: 'forest',
+      password: '123456',
       specialCards: false,
       now,
       ...fast,
@@ -176,7 +176,7 @@ describe('settle', () => {
       code: '000333',
       actorUserId: 'host',
       name: 'Ann',
-      password: 'forest',
+      password: '123456',
       specialCards: false,
       now,
       ...fast,
@@ -305,7 +305,7 @@ describe('settle', () => {
       code: '000444',
       actorUserId: 'host',
       name: 'Ann',
-      password: 'forest',
+      password: '123456',
       specialCards: false,
       now,
       ...fast,
@@ -316,7 +316,7 @@ describe('settle', () => {
     const joined = await joinRoom(created.room, {
       actorUserId: 'guest',
       name: 'Bo',
-      password: 'forest',
+      password: '123456',
       now,
       ...fast,
     });
@@ -387,7 +387,7 @@ describe('settle', () => {
       code: '000555',
       actorUserId: 'host',
       name: 'Ann',
-      password: 'forest',
+      password: '123456',
       specialCards: false,
       now,
       ...fast,
@@ -398,7 +398,7 @@ describe('settle', () => {
     const joined = await joinRoom(created.room, {
       actorUserId: 'guest',
       name: 'Bo',
-      password: 'forest',
+      password: '123456',
       now: now - STALE_MS - GRACE_MS,
       ...fast,
     });
@@ -429,7 +429,7 @@ describe('settle', () => {
     const again = await joinRoom(expired, {
       actorUserId: 'guest',
       name: 'Bo',
-      password: 'forest',
+      password: '123456',
       now,
       ...fast,
     });
@@ -477,7 +477,7 @@ describe('settle', () => {
       code: '000666',
       actorUserId: 'host',
       name: 'Ann',
-      password: 'forest',
+      password: '123456',
       specialCards: false,
       now,
       ...fast,
@@ -496,7 +496,7 @@ describe('settle', () => {
     const again = await joinRoom(quiet, {
       actorUserId: 'host',
       name: 'Ann',
-      password: 'forest',
+      password: '123456',
       now,
       ...fast,
     });

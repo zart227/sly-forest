@@ -1,6 +1,5 @@
 export const CODE_LENGTH = 6;
-export const PASSWORD_MIN = 4;
-export const PASSWORD_MAX = 32;
+export const PASSWORD_LENGTH = 6;
 export const NAME_MIN = 1;
 export const NAME_MAX = 20;
 export const MIN_SEATS = 2;
