@@ -202,6 +202,52 @@ function unlockIfExpired(room: RoomRecord, now: number): RoomRecord {
   return room;
 }
 
+function seatPersistedChange(before: Seat, after: Seat): boolean {
+  return (
+    before.userId !== after.userId ||
+    before.name !== after.name ||
+    before.isBot !== after.isBot ||
+    before.botLevel !== after.botLevel ||
+    before.presence !== after.presence ||
+    before.replaced !== after.replaced ||
+    before.lastSeenAt !== after.lastSeenAt ||
+    before.reconnectUntil !== after.reconnectUntil
+  );
+}
+
+function lobbyPersistedChange(before: RoomRecord, after: RoomRecord): boolean {
+  if (before === after) {
+    return false;
+  }
+  if (
+    before.code !== after.code ||
+    before.passwordHash !== after.passwordHash ||
+    before.status !== after.status ||
+    before.hostUserId !== after.hostUserId ||
+    before.specialCards !== after.specialCards ||
+    before.failedAttempts !== after.failedAttempts ||
+    before.lockedUntil !== after.lockedUntil ||
+    before.sealed !== after.sealed ||
+    before.finishedAt !== after.finishedAt ||
+    before.botStepAt !== after.botStepAt ||
+    before.seats.length !== after.seats.length
+  ) {
+    return true;
+  }
+  const afterBySlot = new Map(after.seats.map((seat) => [seat.slot, seat]));
+  return before.seats.some((seat) => {
+    const next = afterBySlot.get(seat.slot);
+    return next === undefined || seatPersistedChange(seat, next);
+  });
+}
+
+function bumpLobby(basis: RoomRecord, next: RoomRecord): RoomRecord {
+  if (next.sealed !== null || !lobbyPersistedChange(basis, next)) {
+    return next;
+  }
+  return { ...next, version: basis.version + 1 };
+}
+
 export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<RoomOutcome> {
   if (input.password !== null && !validPassword(input.password)) {
     return fail('room.badRequest');
@@ -210,7 +256,7 @@ export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<Room
   let working = unlockIfExpired(room, input.now);
 
   if (working.lockedUntil !== null && input.now < working.lockedUntil) {
-    return fail('room.locked', working);
+    return fail('room.locked', bumpLobby(room, working));
   }
 
   const name = validName(input.name);
@@ -223,14 +269,14 @@ export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<Room
     const failedAttempts = working.failedAttempts + 1;
     const lockedUntil = failedAttempts >= LOCK_AFTER ? input.now + LOCK_MS : working.lockedUntil;
     working = { ...working, failedAttempts, lockedUntil };
-    return fail('room.denied', working);
+    return fail('room.denied', bumpLobby(room, working));
   }
 
   const key = await deriveKey(password, working.id, iterations);
   if (working.status === 'lobby') {
     working = settleLobby(working, input.now);
     if (working.status === 'closed') {
-      return fail('room.closed', working);
+      return fail('room.closed', bumpLobby(room, working));
     }
   } else if (working.status === 'playing') {
     const settled = await openAndSettle(working, key, input.now);
@@ -259,12 +305,12 @@ export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<Room
         : seat,
     );
     working = { ...working, seats, failedAttempts: 0, lockedUntil: null };
-    return success(working, key, input.actorUserId, null);
+    return success(bumpLobby(room, working), key, input.actorUserId, null);
   }
 
   const slot = lowestFreeSlot(working);
   if (slot === null) {
-    return fail('room.full', working);
+    return fail('room.full', bumpLobby(room, working));
   }
 
   const guestSeat: Seat = {
@@ -279,7 +325,7 @@ export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<Room
     reconnectUntil: null,
   };
   working = { ...working, seats: [...working.seats, guestSeat], failedAttempts: 0, lockedUntil: null };
-  return success(working, key, input.actorUserId, null);
+  return success(bumpLobby(room, working), key, input.actorUserId, null);
 }
 
 export async function addBot(room: RoomRecord, input: AddBotInput): Promise<RoomOutcome> {
@@ -308,7 +354,7 @@ export async function addBot(room: RoomRecord, input: AddBotInput): Promise<Room
     lastSeenAt: input.now,
     reconnectUntil: null,
   };
-  const next: RoomRecord = { ...room, seats: [...room.seats, botSeat] };
+  const next = bumpLobby(room, { ...room, seats: [...room.seats, botSeat] });
   return success(next, null, input.actorUserId, null);
 }
 
@@ -329,7 +375,7 @@ export async function kickSeat(room: RoomRecord, input: KickSeatInput): Promise<
 
   const kickedUserId = target.userId;
   const seats = room.seats.filter((seat) => seat.slot !== input.slot);
-  const next: RoomRecord = { ...room, seats };
+  const next = bumpLobby(room, { ...room, seats });
   return success(next, null, input.actorUserId, null, { kickedUserId });
 }
 
@@ -349,7 +395,7 @@ export async function removeBot(room: RoomRecord, input: RemoveBotInput): Promis
   }
 
   const seats = room.seats.filter((seat) => seat.slot !== input.slot);
-  const next: RoomRecord = { ...room, seats };
+  const next = bumpLobby(room, { ...room, seats });
   return success(next, null, input.actorUserId, null);
 }
 
@@ -380,11 +426,12 @@ export async function startMatch(room: RoomRecord, input: StartMatchInput): Prom
     rules: { specialCardsEnabled: room.specialCards },
   });
 
-  const sealed = await sealState(state, input.key, room.id, 1);
+  const version = room.version + 1;
+  const sealed = await sealState(state, input.key, room.id, version);
   const next: RoomRecord = {
     ...room,
     status: 'playing',
-    version: 1,
+    version,
     sealed,
   };
   return success(next, null, input.actorUserId, state);
@@ -539,13 +586,13 @@ export async function heartbeat(room: RoomRecord, input: HeartbeatInput): Promis
   if (room.status === 'lobby') {
     const settled = settleLobby(room, input.now);
     if (settled.status === 'closed') {
-      return fail('room.closed', settled);
+      return fail('room.closed', bumpLobby(room, settled));
     }
     const touched = touchHuman(settled, input.actorUserId, input.now);
     if (!touched) {
-      return fail('room.seatGone', settled);
+      return fail('room.seatGone', bumpLobby(room, settled));
     }
-    return success(touched, null, input.actorUserId, null);
+    return success(bumpLobby(room, touched), null, input.actorUserId, null);
   }
   const wasMember = room.seats.some((seat) => seat.userId === input.actorUserId && !seat.isBot);
   const settled = await openAndSettle(room, input.key, input.now);
@@ -565,13 +612,15 @@ export async function heartbeat(room: RoomRecord, input: HeartbeatInput): Promis
 export async function leaveRoom(room: RoomRecord, input: LeaveInput): Promise<RoomOutcome> {
   if (room.status === 'lobby') {
     if (room.hostUserId === input.actorUserId) {
-      return success({ ...room, status: 'closed' }, null, input.actorUserId, null, { deleteRoom: true });
+      return success(bumpLobby(room, { ...room, status: 'closed' }), null, input.actorUserId, null, {
+        deleteRoom: true,
+      });
     }
     const seats = room.seats.filter((seat) => seat.userId !== input.actorUserId);
     if (seats.length === room.seats.length) {
       return fail('room.seatGone', room);
     }
-    return success({ ...room, seats }, null, input.actorUserId, null);
+    return success(bumpLobby(room, { ...room, seats }), null, input.actorUserId, null);
   }
 
   if (room.status !== 'playing') {
