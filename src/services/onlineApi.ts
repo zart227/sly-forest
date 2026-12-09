@@ -10,6 +10,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 
 import { HEARTBEAT_MS } from '@/online/constants';
 import type { PrivateView, PublicSeat, RoomStatus } from '@/online/types';
+import { clearLobbyPassword } from '@/services/onlineLobbyMemory';
 import { readSecure, removeSecure, writeSecure } from '@/services/secureStorage';
 import { readValue, removeValue, storageKeys, writeValue } from '@/services/storage';
 
@@ -205,6 +206,7 @@ export function peekView(): PrivateView | null {
 
 export function clearRoomSession(): void {
   latestView = null;
+  clearLobbyPassword();
   removeValue(storageKeys.roomId);
   removeValue(storageKeys.roomKey);
   void removeSecure(storageKeys.roomKey);
