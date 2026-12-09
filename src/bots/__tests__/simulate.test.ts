@@ -3,6 +3,7 @@ import { simulateGame } from '../simulate';
 
 const TABLES: readonly (readonly BotLevel[])[] = [
   ['easy', 'easy'],
+  ['easy', 'easy', 'medium'],
   ['easy', 'medium', 'hard'],
   ['medium', 'medium', 'hard', 'easy'],
   ['hard', 'hard', 'medium', 'easy', 'easy'],
@@ -10,8 +11,8 @@ const TABLES: readonly (readonly BotLevel[])[] = [
 ];
 
 describe('bot simulation', () => {
-  it('finishes 200 games without hanging or losing cards', () => {
-    for (let seed = 1; seed <= 200; seed += 1) {
+  it('finishes 1000 games without hanging or losing cards', () => {
+    for (let seed = 1; seed <= 1000; seed += 1) {
       const levels = TABLES[(seed - 1) % TABLES.length] ?? ['easy', 'easy'];
       const result = simulateGame({
         seed,
@@ -20,6 +21,7 @@ describe('bot simulation', () => {
           name: `Bot ${index}`,
           level,
         })),
+        ...(seed % 7 === 0 ? { rules: { specialCardsEnabled: true } } : {}),
       });
       expect(result.state.phase).toBe('finished');
       expect(result.steps).toBeGreaterThan(0);
@@ -29,5 +31,5 @@ describe('bot simulation', () => {
       expect(result.state.loserId).not.toBe(result.state.winnerId);
       expect(countCards(result.state)).toBe(result.state.cardsInPlay);
     }
-  }, 30000);
+  }, 180000);
 });
