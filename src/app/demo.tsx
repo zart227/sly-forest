@@ -1,4 +1,3 @@
-import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +18,7 @@ import { TakePileLayer } from '@/components/animations/TakePileLayer';
 import { ScreenFade } from '@/components/animations/ScreenFade';
 import { CardEffect } from '@/components/effects/CardEffect';
 import type { Card as EngineCard, SpecialKind } from '@/engine';
+import { goBack } from '@/navigation/goBack';
 import { haptic, playSound } from '@/services/feedback';
 import { useSettings } from '@/store/settingsStore';
 import { colors, hitSize } from '@/theme';
@@ -267,6 +267,7 @@ export default function DemoScreen() {
         <QuadLayer
           key={`quad-${run}`}
           animal="fox"
+          label={t('table.quartet', { name: t('demo.title'), animal: t('animals.fox') })}
           cardWidth={64}
           cardHeight={96}
           center={{ x: stageWidth / 2, y: stageHeight / 2 }}
@@ -274,7 +275,7 @@ export default function DemoScreen() {
       );
     }
     return <Card key="fan" card={demoCard} selected={run % 2 === 1} width={120} height={180} />;
-  }, [motion, run, stage]);
+  }, [motion, run, stage, t]);
 
   return (
     <ScreenFade style={styles.root}>
@@ -343,7 +344,7 @@ export default function DemoScreen() {
             {t('settings.music')}: {settings.music ? t('common.on') : t('common.off')}
           </Text>
         </Pressable>
-        <PrimaryButton label={t('common.back')} onPress={() => router.back()} />
+        <PrimaryButton label={t('common.back')} onPress={() => goBack('/settings')} />
       </ScrollView>
     </ScreenFade>
   );

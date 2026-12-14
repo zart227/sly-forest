@@ -55,7 +55,9 @@
     "botTurn": "Opponent's turn",
     "count": "Pick {{min}} to {{max}} cards",
     "pickReveal": "Tap a face-down card from the last play, then confirm",
-    "cards": "{{count}}"
+    "cards": "{{count}}",
+    "quartet": "{{name}} discards four {{animal}}",
+    "quartets": "Discarded"
   },
   "cover": {
     "pass": "Pass the phone to {{name}}",
@@ -64,6 +66,8 @@
   "reveal": {
     "caught": "Caught!",
     "honest": "Honest!",
+    "opened": "Revealed: {{name}}",
+    "pile": "{{name}} takes the whole pile: {{count}}",
     "continue": "Continue",
     "burned": "The pile is gone",
     "taken": "{{name}} takes {{count}} cards"

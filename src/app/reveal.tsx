@@ -9,8 +9,10 @@ import { scaleDuration } from '@/animations/motion';
 import { useMotionScale } from '@/animations/useReduceMotion';
 import { avatarList, effects } from '@/assets';
 import { PrimaryButton } from '@/components/PrimaryButton';
+import { Card } from '@/components/Card';
 import { CardEffect } from '@/components/effects/CardEffect';
 import { FlipCard } from '@/components/animations/FlipCard';
+import { QuartetShow } from '@/components/animations/QuadLayer';
 import { ShakeView } from '@/components/animations/ShakeView';
 import { ScreenFade } from '@/components/animations/ScreenFade';
 import { TakePileLayer } from '@/components/animations/TakePileLayer';
@@ -47,6 +49,10 @@ export default function RevealScreen() {
   const cardWidth = Math.round(size.width * 1.4);
   const cardHeight = Math.round(size.height * 1.4);
   const takenEvent = events.find((event) => event.type === 'PileTaken');
+  const quads = events.filter(
+    (event): event is Extract<(typeof events)[number], { type: 'QuadDiscarded' }> =>
+      event.type === 'QuadDiscarded',
+  );
   const takenCount = takenEvent?.type === 'PileTaken' ? takenEvent.count : 0;
   const burned = takenEvent?.type === 'PileTaken' ? takenEvent.burned : false;
   const takerIndex = state?.players.findIndex((player) => player.id === challenge?.pileTakerId) ?? -1;
@@ -123,11 +129,6 @@ export default function RevealScreen() {
         </Text>
       )}
       <View style={styles.cardArea} onLayout={(event) => setCardBox(event.nativeEvent.layout)}>
-        <ShakeView active={stage === 'result' && !matched} style={styles.cardShake}>
-          {card ? (
-            <FlipCard card={card} width={cardWidth} height={cardHeight} playKey={challenge.challengerId} />
-          ) : null}
-        </ShakeView>
         {stage === 'flip' ? null : (
           <CardEffect
             source={matched ? effects.honest : effects.caught}
@@ -136,10 +137,45 @@ export default function RevealScreen() {
             playKey={stage}
           />
         )}
+        <ShakeView active={stage === 'result' && !matched} style={styles.cardShake}>
+          {card && stage === 'flip' ? (
+            <FlipCard card={card} width={cardWidth} height={cardHeight} playKey={challenge.challengerId} />
+          ) : null}
+          {card && stage !== 'flip' ? <Card card={card} width={cardWidth} height={cardHeight} /> : null}
+        </ShakeView>
       </View>
+      {card && stage !== 'flip' ? (
+        <Text style={styles.opened}>
+          {t('reveal.opened', {
+            name: card.kind === 'animal' ? t(`animals.${card.animal}`) : t(`specials.${card.special}`),
+          })}
+        </Text>
+      ) : null}
+      {stage === 'result' && !(matched && state.rules.honestPileGoesTo === 'discard') ? (
+        <Text style={styles.note}>{t('reveal.pile', { name: taker?.name ?? '', count: takenCount })}</Text>
+      ) : null}
       {stage === 'result' && matched && state.rules.honestPileGoesTo === 'discard' ? (
         <Text style={styles.note}>{t('reveal.burned')}</Text>
       ) : null}
+      {stage !== 'flip'
+        ? quads.map((quad) => {
+            const name = state.players.find((player) => player.id === quad.playerId)?.name ?? '';
+            const label = t('table.quartet', { name, animal: t(`animals.${quad.animal}`) });
+            return (
+              <View key={`${quad.playerId}-${quad.animal}`} style={styles.quartet}>
+                <View style={styles.quartetStage}>
+                  <QuartetShow
+                    animal={quad.animal}
+                    label={label}
+                    cardWidth={Math.round(size.width * 0.72)}
+                    cardHeight={Math.round(size.height * 0.72)}
+                  />
+                </View>
+                <Text style={styles.opened}>{label}</Text>
+              </View>
+            );
+          })
+        : null}
       {stage === 'result' ? (
         <PrimaryButton label={t('reveal.continue')} onPress={() => setStage('taking')} />
       ) : null}
@@ -187,6 +223,21 @@ const styles = StyleSheet.create({
   cardShake: {
     alignItems: 'center',
     justifyContent: 'center',
+    zIndex: 1,
+  },
+  opened: {
+    color: colors.cream,
+    fontSize: 22,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  quartet: {
+    alignSelf: 'stretch',
+    alignItems: 'center',
+  },
+  quartetStage: {
+    height: 210,
+    alignSelf: 'stretch',
   },
   note: {
     color: colors.moss,

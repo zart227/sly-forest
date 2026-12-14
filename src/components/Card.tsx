@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { memo, useEffect } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
@@ -16,7 +16,7 @@ import { useFxEnabled, useMotionScale } from '@/animations/useReduceMotion';
 import { cardBack, cardFace, effects } from '@/assets';
 import { CardEffect } from '@/components/effects/CardEffect';
 import type { Card as EngineCard, SpecialKind } from '@/engine';
-import { colors, hitSize } from '@/theme';
+import { colors } from '@/theme';
 
 type Props = {
   card?: EngineCard;
@@ -24,6 +24,12 @@ type Props = {
   selected?: boolean;
   width: number;
   height: number;
+  /** How far a selected card rises. Defaults to the shared hand animation. */
+  liftPx?: number;
+  /** Tap width. Defaults to the whole face. */
+  hitWidth?: number;
+  /** Fan rotation, degrees. Applied to the face so the tap target turns with it. */
+  angle?: number;
   onPress?: () => void;
   disabled?: boolean;
   accessibilityLabel?: string;
@@ -47,6 +53,9 @@ function CardComponent({
   selected = false,
   width,
   height,
+  liftPx,
+  hitWidth,
+  angle = 0,
   onPress,
   disabled,
   accessibilityLabel,
@@ -54,7 +63,9 @@ function CardComponent({
   const { t } = useTranslation();
   const motionScale = useMotionScale();
   const fx = useFxEnabled();
-  const lift = useSharedValue(selected ? -animationConfig.hand.liftPx : 0);
+  const rise = liftPx ?? animationConfig.hand.liftPx;
+  const lift = useSharedValue(0);
+  const placed = useRef(false);
   const sway = useSharedValue(0);
   const source = faceDown || !card ? cardBack : cardFace(card);
   const special = faceDown || card?.kind !== 'special' ? null : card.special;
@@ -68,12 +79,18 @@ function CardComponent({
         }));
 
   useEffect(() => {
-    const target = selected ? -animationConfig.hand.liftPx : 0;
-    lift.value = withTiming(target, {
+    if (!placed.current) {
+      placed.current = true;
+      return;
+    }
+    // The layout box jumps to the raised or resting place. This offset starts the
+    // face where it was, then eases it onto that box, so the tap target matches the art.
+    lift.value = selected ? rise : -rise;
+    lift.value = withTiming(0, {
       duration: scaleDuration(animationConfig.hand.liftMs, motionScale),
       easing: Easing.out(Easing.cubic),
     });
-  }, [lift, motionScale, selected]);
+  }, [lift, motionScale, rise, selected]);
 
   useEffect(() => {
     sway.value = 0;
@@ -91,54 +108,84 @@ function CardComponent({
   }, [fx, motionScale, sway, swayDeg, special]);
 
   const cardStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: lift.value }, { rotate: `${sway.value * swayDeg}deg` }],
+    transform: [{ translateY: lift.value }],
   }));
+  const turnStyle = useAnimatedStyle(() => {
+    return {
+      transform: [{ rotate: `${angle + sway.value * swayDeg}deg` }],
+    };
+  }, [angle, swayDeg]);
+
+  const tapWidth = Math.min(width, Math.max(1, hitWidth ?? width));
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={selected ? `${label}, ${t('a11y.selected')}` : label}
-      accessibilityHint={onPress ? t('a11y.cardHint') : undefined}
-      accessibilityState={{ selected, disabled: Boolean(disabled || !onPress) }}
-      disabled={disabled || !onPress}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.hit,
-        { width: Math.max(width, hitSize), height: Math.max(height, hitSize) },
-        pressed && styles.pressed,
-      ]}
-    >
-      <Animated.View style={[styles.card, { width, height }, selected && styles.selected, cardStyle]}>
-        <Image source={source} style={styles.image} contentFit="cover" />
-        {selected ? (
-          <View
-            style={styles.badge}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-          >
-            <Text style={styles.badgeText}>✓</Text>
+    <View pointerEvents="box-none" style={[styles.liftSpace, { width, height: height + rise }]}>
+      <Animated.View
+        pointerEvents="box-none"
+        style={[styles.face, { width, height, top: selected ? 0 : rise }, cardStyle]}
+      >
+        <Animated.View pointerEvents="box-none" style={[{ width, height }, turnStyle]}>
+          <View pointerEvents="none" style={{ width, height }}>
+            <View style={[styles.card, { width, height }, selected && styles.selected]}>
+              <Image source={source} style={styles.image} contentFit="cover" />
+              {selected ? (
+                <View
+                  style={styles.badge}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
+                >
+                  <Text style={styles.badgeText}>✓</Text>
+                </View>
+              ) : null}
+            </View>
+            {special ? (
+              <CardEffect
+                source={specialEffect[special]}
+                cardHeight={height}
+                duration={animationConfig.specials.cycleMs}
+                loop
+                playKey={special}
+              />
+            ) : null}
           </View>
-        ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={selected ? `${label}, ${t('a11y.selected')}` : label}
+            accessibilityHint={onPress ? t('a11y.cardHint') : undefined}
+            accessibilityState={{ selected, disabled: Boolean(disabled || !onPress) }}
+            disabled={disabled || !onPress}
+            onPress={onPress}
+            style={({ pressed }) => [
+              styles.hit,
+              {
+                width: tapWidth,
+                height,
+              },
+              pressed && styles.pressed,
+            ]}
+          />
+        </Animated.View>
       </Animated.View>
-      {special ? (
-        <CardEffect
-          source={specialEffect[special]}
-          cardHeight={height}
-          duration={animationConfig.specials.cycleMs}
-          loop
-          playKey={special}
-        />
-      ) : null}
-    </Pressable>
+    </View>
   );
 }
 
 export const Card = memo(CardComponent);
 
 const styles = StyleSheet.create({
+  liftSpace: {
+    overflow: 'visible',
+  },
+  face: {
+    position: 'absolute',
+    left: 0,
+    overflow: 'visible',
+  },
   hit: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    overflow: 'visible',
   },
   card: {
     borderRadius: 10,

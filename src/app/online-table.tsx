@@ -1,18 +1,28 @@
-import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { tableBackground } from '@/assets';
 import { Card } from '@/components/Card';
+import { QuartetShow } from '@/components/animations/QuadLayer';
 import { ClaimBubble } from '@/components/ClaimBubble';
+import { ClaimPicker } from '@/components/ClaimPicker';
 import { Hand } from '@/components/Hand';
+import { LastPlay } from '@/components/LastPlay';
 import { Pile } from '@/components/Pile';
 import { PlayerSeat } from '@/components/PlayerSeat';
 import { PrimaryButton } from '@/components/PrimaryButton';
-import { acceptControlDisabled, addControlDisabled } from '@/features/table/tableControls';
-import { ANIMALS, DEFAULT_RULES, type Animal, type Card as EngineCard, type PilePlay } from '@/engine';
+import { QuartetStrip } from '@/components/QuartetStrip';
+import { TableFrame } from '@/components/TableFrame';
+import { nextQuartetIndex } from '@/features/table/quartetCue';
+import { toggleCardSelection } from '@/features/table/selection';
+import {
+  acceptControlDisabled,
+  addControlDisabled,
+  openingPlayDisabled,
+  showAnimalPicker,
+} from '@/features/table/tableControls';
+import { DEFAULT_RULES, type Animal, type Card as EngineCard, type PilePlay } from '@/engine';
 import type { ClientAction, PrivateView, PublicSeat } from '@/online/types';
 import {
   adoptView,
@@ -30,7 +40,7 @@ import {
 } from '@/services/onlineApi';
 import { readValue, storageKeys } from '@/services/storage';
 import { recordOnlineFinish } from '@/store/statsStore';
-import { cardSize, colors, hitSize } from '@/theme';
+import { cardSize, colors } from '@/theme';
 
 function errorText(code: string, translate: (key: string) => string): string {
   return code.startsWith('room.') ? translate(`online.${code}`) : translate(`errors.${code}`);
@@ -70,7 +80,7 @@ export default function OnlineTableScreen() {
   const size = cardSize(width);
   const [view, setView] = useState<PrivateView | null>(() => peekView());
   const [selected, setSelected] = useState<string[]>([]);
-  const [claim, setClaim] = useState<Animal>('fox');
+  const [claim, setClaim] = useState<Animal | null>(null);
   const [revealPick, setRevealPick] = useState<{ version: number; index: number } | null>(null);
   const [dismissedReveal, setDismissedReveal] = useState<string | null>(null);
   const [notices, setNotices] = useState<readonly { slot: number; text: string }[]>([]);
@@ -78,6 +88,8 @@ export default function OnlineTableScreen() {
   const [youReplaced, setYouReplaced] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [quartetSeen, setQuartetSeen] = useState(0);
+  const [discardBaseline, setDiscardBaseline] = useState(0);
   const busyRef = useRef(false);
   const youReplacedRef = useRef(false);
   const roomId = view?.roomId ?? readValue(storageKeys.roomId) ?? null;
@@ -201,6 +213,7 @@ export default function OnlineTableScreen() {
       if (result.ok) {
         adopt(result.view);
         setSelected([]);
+        setClaim(null);
         setRevealPick(null);
         setError(null);
         return;
@@ -266,7 +279,21 @@ export default function OnlineTableScreen() {
 
   const revealIdentity =
     view.revealed.length > 0 ? `${view.roomId}:${view.revealed.map((card) => card.cardId).join(',')}` : null;
-  if (revealIdentity && dismissedReveal !== revealIdentity) {
+  const revealOpen = Boolean(revealIdentity && dismissedReveal !== revealIdentity);
+  if (!revealOpen && discardBaseline !== view.discards.length) {
+    setDiscardBaseline(view.discards.length);
+  }
+  const freshDiscards = view.discards.slice(revealOpen ? discardBaseline : view.discards.length);
+  if (revealOpen && quartetSeen < view.discards.length) {
+    setQuartetSeen(view.discards.length);
+  }
+  const tableView = view;
+  function quartetPlayer(playerId: string): string {
+    const slot = playerId.startsWith('s') ? Number(playerId.slice(1)) : Number.NaN;
+    const seat = tableView.seats.find((item) => item.slot === slot);
+    return seat ? seatLine(seat) : playerId;
+  }
+  if (revealOpen && revealIdentity) {
     const matched = view.revealed[0]?.matched === true;
     return (
       <View style={styles.cover}>
@@ -275,7 +302,15 @@ export default function OnlineTableScreen() {
           {view.revealed.map((item) => {
             const card = openedCard(item);
             return card ? (
-              <Card key={item.cardId} card={card} width={size.width * 1.4} height={size.height * 1.4} />
+              <View key={item.cardId} style={styles.revealCard}>
+                <Card card={card} width={size.width * 1.4} height={size.height * 1.4} />
+                <Text style={styles.coverText}>
+                  {t('reveal.opened', {
+                    name:
+                      card.kind === 'animal' ? t(`animals.${card.animal}`) : t(`specials.${card.special}`),
+                  })}
+                </Text>
+              </View>
             ) : null;
           })}
         </View>
@@ -284,6 +319,25 @@ export default function OnlineTableScreen() {
             {notice.text}
           </Text>
         ))}
+        {freshDiscards.map((entry, index) => {
+          const label = t('table.quartet', {
+            name: quartetPlayer(entry.playerId),
+            animal: t(`animals.${entry.animal}`),
+          });
+          return (
+            <View key={`${entry.playerId}-${entry.animal}-${index}`} style={styles.quartet}>
+              <View style={styles.quartetStage}>
+                <QuartetShow
+                  animal={entry.animal}
+                  label={label}
+                  cardWidth={Math.round(size.width * 0.72)}
+                  cardHeight={Math.round(size.height * 0.72)}
+                />
+              </View>
+              <Text style={styles.coverText}>{label}</Text>
+            </View>
+          );
+        })}
         <PrimaryButton label={t('reveal.continue')} onPress={() => setDismissedReveal(revealIdentity)} />
       </View>
     );
@@ -315,7 +369,7 @@ export default function OnlineTableScreen() {
   const opponents = view.seats.filter((seat) => seat.slot !== view.yourSlot);
   const current = view.seats.find((seat) => seat.slot === view.currentSlot);
   const handIds = new Set(view.yourHand.map((card) => card.id));
-  const chosen = selected.filter((id) => handIds.has(id));
+  const chosen = selected.filter((id) => handIds.has(id)).slice(0, DEFAULT_RULES.maxCardsPerMove);
   const yourTurn =
     view.status === 'playing' && view.currentSlot !== null && view.currentSlot === view.yourSlot;
   const canAct = yourTurn && !busy;
@@ -327,217 +381,273 @@ export default function OnlineTableScreen() {
       ? revealPick.index
       : null;
   const waitingName = current ? seatLine(current) : '';
-  const revealCardWidth = Math.min(size.width, 56);
-  const revealCardHeight = Math.round((revealCardWidth * 3) / 2);
-
   const offline = error === 'room.offline';
+  const olderCount = Math.max(0, view.pileCount - view.lastPlayCount);
+  const pileWidth = Math.round(size.width * 0.72);
+  const pileHeight = Math.round((pileWidth * 3) / 2);
+  const lastIds = Array.from({ length: view.lastPlayCount }, (_, index) => `${view.version}-${index}`);
+  const choosingReveal = canAct && view.claim !== null && view.lastPlayCount > 0;
+  const quartetIndex = nextQuartetIndex(quartetSeen, view.discards.length);
+  const quartetNow = quartetIndex === null ? undefined : view.discards[quartetIndex];
+  const quartetNotes = view.discards.map((entry, index) => ({
+    key: `${entry.playerId}-${entry.animal}-${index}`,
+    text: t('table.quartet', {
+      name: quartetPlayer(entry.playerId),
+      animal: t(`animals.${entry.animal}`),
+    }),
+  }));
 
   return (
-    <View style={styles.screen}>
-      <Image source={tableBackground} style={StyleSheet.absoluteFill} contentFit="cover" />
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-        {offline ? <Text style={styles.banner}>{t('online.offline')}</Text> : null}
-        {notices.map((notice) => (
-          <Text key={notice.slot} style={styles.notice}>
-            {notice.text}
-          </Text>
-        ))}
-        <View style={styles.top}>
-          {opponents.map((seat) => (
-            <PlayerSeat
-              key={seat.slot}
-              name={seatLine(seat)}
-              cardCount={seat.cardCount}
-              index={seat.slot}
-              active={seat.slot === view.currentSlot}
-            />
+    <TableFrame
+      top={
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('online.leave')}
+            hitSlop={8}
+            onPress={leave}
+            style={styles.back}
+          >
+            <Text style={styles.backText}>{t('online.leave')}</Text>
+          </Pressable>
+          <View style={styles.seats}>
+            {opponents.map((seat) => (
+              <PlayerSeat
+                key={seat.slot}
+                name={seatLine(seat)}
+                cardCount={seat.cardCount}
+                index={seat.slot}
+                active={seat.slot === view.currentSlot}
+              />
+            ))}
+          </View>
+        </>
+      }
+      center={
+        <>
+          <QuartetStrip title={t('table.quartets')} notes={quartetNotes} />
+          {offline ? <Text style={styles.banner}>{t('online.offline')}</Text> : null}
+          {notices.map((notice) => (
+            <Text key={notice.slot} style={styles.notice}>
+              {notice.text}
+            </Text>
           ))}
-        </View>
-        <ClaimBubble animal={view.claim} count={view.lastPlayCount} />
-        <Pile pile={faceDownPile(view.pileCount, view.claim)} width={size.width} height={size.height} />
-        <Text style={styles.hint}>
-          {yourTurn ? t('table.yourTurn') : t('online.waiting', { name: waitingName })}
-          {error && !offline ? ` · ${errorText(error, t)}` : ''}
-        </Text>
-        <Hand
-          cards={view.yourHand}
-          selectedIds={chosen}
-          width={size.width}
-          height={size.height}
-          availableWidth={Math.max(width - 24, size.width)}
-          disabled={!canAct}
-          faceDown={false}
-          onToggle={(id) =>
-            setSelected((currentIds) =>
-              currentIds.includes(id) ? currentIds.filter((item) => item !== id) : [...currentIds, id],
-            )
-          }
-        />
-        {view.claim === null ? (
-          <ScrollView
-            horizontal
-            nestedScrollEnabled
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.claims}
-          >
-            {ANIMALS.map((animal) => (
-              <Pressable
-                key={animal}
-                accessibilityRole="button"
-                accessibilityLabel={t(`animals.${animal}`)}
-                onPress={() => setClaim(animal)}
-                style={[styles.claimChip, claim === animal && styles.claimOn]}
-              >
-                <Text style={styles.claimText}>{t(`animals.${animal}`)}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        ) : null}
-        <Text style={styles.count}>
-          {t('table.count', { min: DEFAULT_RULES.minCardsPerMove, max: DEFAULT_RULES.maxCardsPerMove })}
-        </Text>
-        {view.claim !== null && view.lastPlayCount > 0 ? (
-          <ScrollView
-            horizontal
-            nestedScrollEnabled
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.claims}
-          >
-            {Array.from({ length: view.lastPlayCount }, (_, index) => (
-              <Card
-                key={`last-play-${view.version}-${index}`}
-                faceDown
-                selected={revealIndex === index}
-                width={revealCardWidth}
-                height={revealCardHeight}
-                disabled={!canAct}
-                accessibilityLabel={t('a11y.revealChoice', { index: index + 1 })}
-                onPress={() => setRevealPick({ version: view.version, index })}
-              />
-            ))}
-          </ScrollView>
-        ) : null}
-        <View style={styles.actions}>
-          {mustResolve ? (
-            <>
-              <PrimaryButton
-                label={t('table.accept')}
-                disabled={acceptControlDisabled({
-                  canAct,
-                  allowBelieveOnLastCard: DEFAULT_RULES.allowBelieveOnLastCard,
-                })}
-                onPress={() => void send({ type: 'accept' })}
-              />
-              <PrimaryButton
-                label={t('table.challenge')}
-                tone="danger"
-                disabled={!canAct || revealIndex === null}
-                onPress={() => {
-                  if (revealIndex !== null) {
-                    void send({ type: 'challenge', revealIndex });
-                  }
-                }}
-              />
-            </>
-          ) : view.claim === null ? (
-            <PrimaryButton
-              label={t('table.play')}
-              disabled={!canAct || !countOk}
-              onPress={() => void send({ type: 'play', cardIds: chosen, claim })}
+          <ClaimBubble animal={view.claim} count={view.lastPlayCount} />
+          <View style={styles.playZone}>
+            {view.pileCount === 0 ? (
+              <Pile pile={[]} width={pileWidth} height={pileHeight} />
+            ) : (
+              <>
+                {olderCount > 0 ? (
+                  <View pointerEvents="none" style={styles.older}>
+                    <Pile pile={faceDownPile(olderCount, view.claim)} width={pileWidth} height={pileHeight} />
+                  </View>
+                ) : null}
+                <LastPlay
+                  ids={lastIds}
+                  selectedId={revealIndex === null ? null : (lastIds[revealIndex] ?? null)}
+                  cardWidth={Math.min(size.width, 78)}
+                  availableWidth={Math.max(width - 16, size.width)}
+                  disabled={!choosingReveal}
+                  onSelect={(id) => {
+                    const index = lastIds.indexOf(id);
+                    if (index >= 0) {
+                      setRevealPick({ version: view.version, index });
+                    }
+                  }}
+                />
+              </>
+            )}
+          </View>
+          <Text style={styles.hint}>
+            {yourTurn ? t('table.yourTurn') : t('online.waiting', { name: waitingName })}
+            {error && !offline ? ` · ${errorText(error, t)}` : ''}
+          </Text>
+          {choosingReveal ? <Text style={styles.hint}>{t('table.pickReveal')}</Text> : null}
+        </>
+      }
+      dock={
+        <>
+          <View style={styles.hand}>
+            <Hand
+              cards={view.yourHand}
+              selectedIds={chosen}
+              width={size.width}
+              height={size.height}
+              availableWidth={width}
+              disabled={!canAct}
+              faceDown={false}
+              onToggle={(id) =>
+                setSelected((currentIds) =>
+                  toggleCardSelection(
+                    currentIds.filter((item) => view.yourHand.some((card) => card.id === item)),
+                    id,
+                    DEFAULT_RULES.maxCardsPerMove,
+                  ),
+                )
+              }
             />
-          ) : (
-            <>
+          </View>
+          {showAnimalPicker(view.claim === null, chosen.length) ? (
+            <ClaimPicker selected={claim} disabled={!canAct} onSelect={setClaim} />
+          ) : null}
+          <Text style={styles.count}>
+            {t('table.count', { min: DEFAULT_RULES.minCardsPerMove, max: DEFAULT_RULES.maxCardsPerMove })}
+          </Text>
+          <View style={styles.actions}>
+            {mustResolve ? (
+              <>
+                <PrimaryButton
+                  label={t('table.accept')}
+                  disabled={acceptControlDisabled({
+                    canAct,
+                    allowBelieveOnLastCard: DEFAULT_RULES.allowBelieveOnLastCard,
+                  })}
+                  onPress={() => void send({ type: 'accept' })}
+                />
+                <PrimaryButton
+                  label={t('table.challenge')}
+                  tone="danger"
+                  disabled={!canAct || revealIndex === null}
+                  onPress={() => {
+                    if (revealIndex !== null) {
+                      void send({ type: 'challenge', revealIndex });
+                    }
+                  }}
+                />
+              </>
+            ) : view.claim === null ? (
               <PrimaryButton
-                label={t('table.add')}
-                disabled={addControlDisabled({
-                  canAct,
-                  countOk,
-                  allowBelieveOnLastCard: DEFAULT_RULES.allowBelieveOnLastCard,
-                })}
-                onPress={() => void send({ type: 'add', cardIds: chosen })}
-              />
-              <PrimaryButton
-                label={t('table.challenge')}
-                tone="danger"
-                disabled={!canAct || revealIndex === null}
+                label={t('table.play')}
+                disabled={openingPlayDisabled({ canAct, countOk, claim })}
                 onPress={() => {
-                  if (revealIndex !== null) {
-                    void send({ type: 'challenge', revealIndex });
+                  if (claim) {
+                    void send({ type: 'play', cardIds: chosen, claim });
                   }
                 }}
               />
-            </>
-          )}
-        </View>
-        <PrimaryButton label={t('online.leave')} onPress={leave} />
-      </ScrollView>
-    </View>
+            ) : (
+              <>
+                <PrimaryButton
+                  label={t('table.add')}
+                  disabled={addControlDisabled({
+                    canAct,
+                    countOk,
+                    allowBelieveOnLastCard: DEFAULT_RULES.allowBelieveOnLastCard,
+                  })}
+                  onPress={() => void send({ type: 'add', cardIds: chosen })}
+                />
+                <PrimaryButton
+                  label={t('table.challenge')}
+                  tone="danger"
+                  disabled={!canAct || revealIndex === null}
+                  onPress={() => {
+                    if (revealIndex !== null) {
+                      void send({ type: 'challenge', revealIndex });
+                    }
+                  }}
+                />
+              </>
+            )}
+          </View>
+        </>
+      }
+    >
+      {quartetNow ? (
+        <QuartetShow
+          key={`${view.roomId}-${quartetSeen}`}
+          animal={quartetNow.animal}
+          label={t('table.quartet', {
+            name: quartetPlayer(quartetNow.playerId),
+            animal: t(`animals.${quartetNow.animal}`),
+          })}
+          cardWidth={Math.round(size.width * 0.9)}
+          cardHeight={Math.round(size.height * 0.9)}
+          onDone={() => setQuartetSeen(quartetSeen + 1)}
+        />
+      ) : null}
+    </TableFrame>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.felt,
+  back: {
+    alignSelf: 'flex-start',
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    marginBottom: 2,
   },
-  scroll: {
-    flex: 1,
+  backText: {
+    color: colors.cream,
+    fontWeight: '700',
+    fontSize: 16,
   },
-  scrollContent: {
-    flexGrow: 1,
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 24,
-    paddingHorizontal: 12,
-    gap: 12,
-  },
-  top: {
+  seats: {
     width: '100%',
     flexDirection: 'row',
     justifyContent: 'space-around',
     flexWrap: 'wrap',
     gap: 8,
   },
+  top: {
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  revealCard: {
+    alignItems: 'center',
+    gap: 8,
+  },
+  playZone: {
+    width: '100%',
+    minHeight: 96,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  older: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hand: {
+    width: '100%',
+    overflow: 'visible',
+  },
   hint: {
     color: colors.cream,
     textAlign: 'center',
+    paddingHorizontal: 16,
   },
   notice: {
     color: colors.cream,
     textAlign: 'center',
+    paddingHorizontal: 16,
   },
   banner: {
     color: colors.danger,
     fontWeight: '700',
     textAlign: 'center',
+    paddingHorizontal: 16,
   },
   count: {
-    color: colors.moss,
+    color: colors.cream,
+    textAlign: 'center',
+    paddingHorizontal: 16,
   },
   actions: {
+    width: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
     justifyContent: 'center',
-  },
-  claims: {
-    gap: 8,
-    paddingHorizontal: 8,
-  },
-  claimChip: {
-    minHeight: hitSize,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.cream,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  claimOn: {
-    backgroundColor: colors.ember,
-  },
-  claimText: {
-    color: colors.cream,
+    paddingHorizontal: 16,
   },
   cover: {
     flex: 1,
@@ -556,5 +666,13 @@ const styles = StyleSheet.create({
     color: colors.cream,
     fontSize: 22,
     textAlign: 'center',
+  },
+  quartet: {
+    alignSelf: 'stretch',
+    alignItems: 'center',
+  },
+  quartetStage: {
+    height: 210,
+    alignSelf: 'stretch',
   },
 });
