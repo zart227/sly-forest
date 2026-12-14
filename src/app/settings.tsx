@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { PrimaryButton } from '@/components/PrimaryButton';
+import { goBack } from '@/navigation/goBack';
 import { useSettings } from '@/store/settingsStore';
 import { colors, hitSize } from '@/theme';
 
@@ -69,7 +70,7 @@ export default function SettingsScreen() {
         );
       })}
       <PrimaryButton label={t('menu.demo')} onPress={() => router.push('/demo')} />
-      <PrimaryButton label={t('common.back')} onPress={() => router.back()} />
+      <PrimaryButton label={t('common.back')} onPress={() => goBack('/')} />
     </ScrollView>
   );
 }

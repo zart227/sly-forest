@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { PrimaryButton } from '@/components/PrimaryButton';
+import { goBack } from '@/navigation/goBack';
 import { colors } from '@/theme';
 
 export default function TutorialScreen() {
@@ -26,7 +27,7 @@ export default function TutorialScreen() {
           setIndex((value) => value + 1);
         }}
       />
-      <PrimaryButton label={t('common.back')} onPress={() => router.back()} />
+      <PrimaryButton label={t('common.back')} onPress={() => goBack('/')} />
     </View>
   );
 }

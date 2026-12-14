@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { PrimaryButton } from '@/components/PrimaryButton';
+import { goBack } from '@/navigation/goBack';
 import { colors } from '@/theme';
 
 export default function ModeScreen() {
@@ -19,7 +20,7 @@ export default function ModeScreen() {
         onPress={() => router.push({ pathname: '/setup', params: { mode: 'pass' } })}
       />
       <PrimaryButton label={t('mode.online')} onPress={() => router.push('/online')} />
-      <PrimaryButton label={t('common.back')} onPress={() => router.back()} />
+      <PrimaryButton label={t('common.back')} onPress={() => goBack('/')} />
     </View>
   );
 }

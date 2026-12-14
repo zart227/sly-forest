@@ -1,10 +1,10 @@
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { cardImages } from '@/assets';
 import { PrimaryButton } from '@/components/PrimaryButton';
+import { goBack } from '@/navigation/goBack';
 import { colors } from '@/theme';
 
 export default function RulesScreen() {
@@ -18,7 +18,7 @@ export default function RulesScreen() {
           <Image key={name} source={source} style={styles.card} contentFit="cover" />
         ))}
       </View>
-      <PrimaryButton label={t('common.back')} onPress={() => router.back()} />
+      <PrimaryButton label={t('common.back')} onPress={() => goBack('/')} />
     </ScrollView>
   );
 }

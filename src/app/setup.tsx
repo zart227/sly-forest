@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { PrimaryButton } from '@/components/PrimaryButton';
 import type { BotLevel } from '@/engine';
+import { goBack } from '@/navigation/goBack';
 import { useGame } from '@/store/gameStore';
 import type { MatchMode } from '@/store/types';
 import { colors, hitSize } from '@/theme';
@@ -94,7 +95,7 @@ export default function SetupScreen() {
           router.replace('/table');
         }}
       />
-      <PrimaryButton label={t('common.back')} onPress={() => router.back()} />
+      <PrimaryButton label={t('common.back')} onPress={() => goBack('/mode')} />
     </View>
   );
 }
