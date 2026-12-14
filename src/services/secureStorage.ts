@@ -1,3 +1,7 @@
+import { Platform } from 'react-native';
+
+import { bindSessionStore, browserSessionStore } from '@/services/webSession';
+
 type SecureApi = {
   getItemAsync(key: string): Promise<string | null>;
   setItemAsync(key: string, value: string): Promise<void>;
@@ -15,6 +19,26 @@ const memoryApi: SecureApi = {
     memory.delete(key);
   },
 };
+
+function webApi(): SecureApi | null {
+  if (Platform.OS !== 'web') {
+    return null;
+  }
+  const storage = browserSessionStore();
+  if (!storage) {
+    return null;
+  }
+  const bucket = bindSessionStore(storage, 'sly-secure:');
+  return {
+    getItemAsync: async (key) => bucket.getString(key) ?? null,
+    setItemAsync: async (key, value) => {
+      bucket.set(key, value);
+    },
+    deleteItemAsync: async (key) => {
+      bucket.remove(key);
+    },
+  };
+}
 
 function nativeApi(): SecureApi | null {
   try {
@@ -37,7 +61,7 @@ let api: SecureApi | null = null;
 
 function store(): SecureApi {
   if (!api) {
-    api = nativeApi() ?? memoryApi;
+    api = webApi() ?? nativeApi() ?? memoryApi;
   }
   return api;
 }

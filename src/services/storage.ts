@@ -1,5 +1,7 @@
 import { Platform } from 'react-native';
 
+import { bindSessionStore, browserSessionStore } from '@/services/webSession';
+
 type Bucket = {
   getString(key: string): string | undefined;
   set(key: string, value: string): void;
@@ -17,6 +19,17 @@ const memoryBucket: Bucket = {
     memory.delete(key);
   },
 };
+
+function webBucket(): Bucket | null {
+  if (Platform.OS !== 'web') {
+    return null;
+  }
+  const storage = browserSessionStore();
+  if (!storage) {
+    return null;
+  }
+  return bindSessionStore(storage, 'sly:');
+}
 
 function nativeBucket(): Bucket | null {
   if (Platform.OS === 'web') {
@@ -38,7 +51,7 @@ let bucket: Bucket | null = null;
 
 function store(): Bucket {
   if (!bucket) {
-    bucket = nativeBucket() ?? memoryBucket;
+    bucket = webBucket() ?? nativeBucket() ?? memoryBucket;
   }
   return bucket;
 }

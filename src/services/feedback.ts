@@ -9,19 +9,30 @@ const players = new Map<SoundName, AudioPlayer>();
 let audioModeReady = false;
 let musicEnabled = false;
 
+/** На вебе `preload` из expo-audio ничего не возвращает, на телефоне — промис. */
+function settle(work: () => Promise<void> | void): void {
+  try {
+    void Promise.resolve(work()).catch(() => undefined);
+  } catch {
+    // Звук необязателен: игра должна открываться и без него.
+  }
+}
+
 function ensureAudioMode(): void {
   if (audioModeReady) {
     return;
   }
   audioModeReady = true;
-  void setAudioModeAsync({
-    playsInSilentMode: true,
-    shouldPlayInBackground: false,
-    interruptionMode: 'mixWithOthers',
-  }).catch(() => undefined);
+  settle(() =>
+    setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: false,
+      interruptionMode: 'mixWithOthers',
+    }),
+  );
   for (const name of Object.keys(sounds) as SoundName[]) {
     if (name !== 'music') {
-      void preload(sounds[name]).catch(() => undefined);
+      settle(() => preload(sounds[name]));
     }
   }
 }
