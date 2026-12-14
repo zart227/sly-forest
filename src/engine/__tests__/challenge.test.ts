@@ -3,7 +3,10 @@ import { animal, handOf, makeState, mustState, play, special } from './helpers';
 
 function challenge(state: GameState, playerId: string, revealCardIds?: readonly string[]): GameState {
   return mustState(
-    applyAction(state, revealCardIds ? { type: 'challenge', playerId, revealCardIds } : { type: 'challenge', playerId }),
+    applyAction(
+      state,
+      revealCardIds ? { type: 'challenge', playerId, revealCardIds } : { type: 'challenge', playerId },
+    ),
   );
 }
 
@@ -23,7 +26,11 @@ describe('challenge', () => {
     expect(state.lastChallenge?.pileTakerId).toBe('p0');
     expect(state.pile).toHaveLength(0);
     expect(state.claim).toBeNull();
-    expect(handOf(state, 'p0').map((card) => card.id).sort()).toEqual(['b1', 'fox1']);
+    expect(
+      handOf(state, 'p0')
+        .map((card) => card.id)
+        .sort(),
+    ).toEqual(['b1', 'fox1']);
     expect(state.players[state.currentPlayerIndex]?.id).toBe('p0');
   });
 
@@ -63,6 +70,55 @@ describe('challenge', () => {
     const last = challenge(state, 'p0', ['h1']);
     expect(last.lastChallenge?.matched).toBe(false);
     expect(last.lastChallenge?.pileTakerId).toBe('p1');
+    expect(
+      handOf(last, 'p1')
+        .map((card) => card.id)
+        .sort(),
+    ).toEqual(['d1', 'f1', 'h1']);
+    expect(handOf(last, 'p0').map((card) => card.id)).toEqual(['f2']);
+  });
+
+  it('gives the challenger the whole pile, including earlier plays, when the card matches', () => {
+    let state = play(
+      makeState({
+        p0: [animal('f1', 'fox'), animal('b1', 'bear')],
+        p1: [animal('f2', 'fox'), animal('h1', 'hare')],
+      }),
+      'p0',
+      'fox',
+      ['f1'],
+    );
+    state = mustState(applyAction(state, { type: 'add', playerId: 'p1', cardIds: ['f2'] }));
+    state = challenge(state, 'p0', ['f2']);
+    expect(state.lastChallenge?.matched).toBe(true);
+    expect(
+      handOf(state, 'p0')
+        .map((card) => card.id)
+        .sort(),
+    ).toEqual(['b1', 'f1', 'f2']);
+    expect(handOf(state, 'p1').map((card) => card.id)).toEqual(['h1']);
+  });
+
+  it('gives the bluffer the whole pile when a mixed play is opened on the wrong animal', () => {
+    let state = play(
+      makeState({
+        p0: [animal('f1', 'fox'), animal('h1', 'hare')],
+        p1: [animal('b1', 'bear'), animal('d1', 'deer'), animal('w1', 'wolf')],
+      }),
+      'p0',
+      'fox',
+      ['f1'],
+    );
+    state = mustState(applyAction(state, { type: 'add', playerId: 'p1', cardIds: ['b1', 'd1'] }));
+    state = challenge(state, 'p0', ['d1']);
+    expect(state.lastChallenge?.matched).toBe(false);
+    expect(state.lastChallenge?.pileTakerId).toBe('p1');
+    expect(
+      handOf(state, 'p1')
+        .map((card) => card.id)
+        .sort(),
+    ).toEqual(['b1', 'd1', 'f1', 'w1']);
+    expect(handOf(state, 'p0').map((card) => card.id)).toEqual(['h1']);
   });
 
   it('opens the whole pile when revealMode is all', () => {
@@ -119,7 +175,11 @@ describe('challenge', () => {
     );
     const resolved = challenge(state, 'p1');
     expect(resolved.lastChallenge?.matched).toBe(true);
-    expect(handOf(resolved, 'p1').map((card) => card.id).sort()).toEqual(['d1', 'f1', 'f2']);
+    expect(
+      handOf(resolved, 'p1')
+        .map((card) => card.id)
+        .sort(),
+    ).toEqual(['d1', 'f1', 'f2']);
   });
 
   it('does not treat a special card as the claimed animal', () => {
