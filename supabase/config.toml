@@ -1,0 +1,7 @@
+project_id = "sly-forest"
+
+# The gateway rejects missing or invalid JWTs before the function runs.
+# The function still checks the user with auth.getUser(). Do not deploy with --no-verify-jwt.
+
+[functions.room]
+verify_jwt = true
