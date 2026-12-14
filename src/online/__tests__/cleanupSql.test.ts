@@ -24,7 +24,12 @@ describe('cleanup_online_rooms', () => {
     expect(roomsAt).toBeGreaterThanOrEqual(0);
     expect(usersAt).toBeGreaterThan(roomsAt);
     expect(body).toMatch(/is_anonymous is true/);
-    expect(body).toMatch(/coalesce\(last_sign_in_at, created_at\) < now_ts - interval '30 days'/);
+    expect(body).toMatch(/from auth\.sessions sess/i);
+    expect(body).toMatch(/max\(coalesce\(sess\.refreshed_at, sess\.updated_at\)\)/);
+    expect(body).toMatch(/select u\.last_sign_in_at/);
+    expect(body).toMatch(/select u\.created_at/);
+    expect(body).toMatch(/< now_ts - interval '30 days'/);
+    expect(body).not.toMatch(/coalesce\(last_sign_in_at, created_at\) < now_ts - interval '30 days'/);
     expect(body).toMatch(/not exists \(\s*select 1\s*from seats s\s*where s\.user_id = u\.id/i);
   });
 });
