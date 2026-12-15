@@ -9,7 +9,7 @@
 ### `bear.png` — медведь
 
 ```
-Flat vector illustration of a playing card for a children's bluffing card game. Vertical card, 2:3 ratio, rounded corners, thin cream decorative frame with small leaf corner ornaments. In the center: a big chubby brown bear sitting upright, hiding a jar of honey behind its back, innocent look with a tiny sly smile, one eyebrow slightly raised. Bold dark-brown outline, soft pastel color palette (warm brown, honey yellow, cream, muted green), simple flat shading, plain soft beige background. Cute, funny, friendly style for kids 7+. No text, no letters, no numbers, no watermark, no logo, no photo-realism.
+Flat vector illustration of a playing card for a children's bluffing card game. Vertical card, 2:3 ratio, rounded corners, thin cream decorative frame with small leaf corner ornaments. In the center: a big chubby brown bear sitting upright, full front view, body and face turned straight toward the viewer, holding a small wooden honey barrel with both paws in front of its belly, innocent look with a tiny sly smile, one eyebrow slightly raised. Bold dark-brown outline, soft pastel color palette (warm brown, honey yellow, cream, muted green), simple flat shading, plain soft beige background. Cute, funny, friendly style for kids 7+. No text, no letters, no numbers, no watermark, no logo, no photo-realism.
 ```
 
 ### `hedgehog.png` — ёж
