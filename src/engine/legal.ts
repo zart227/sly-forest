@@ -38,9 +38,13 @@ function challengeActions(state: GameState, playerId: string): GameAction[] {
   return (last?.cards ?? []).map((card) => ({ type: 'challenge', playerId, revealCardIds: [card.id] }));
 }
 
+function claimable(hand: readonly Card[]): Card[] {
+  return hand.filter((card) => card.kind !== 'special' || card.special === 'chameleon');
+}
+
 function playActions(state: GameState, playerId: string, hand: readonly Card[]): GameAction[] {
   const actions: GameAction[] = [];
-  for (const cards of subsets(hand, state.rules.minCardsPerMove, state.rules.maxCardsPerMove)) {
+  for (const cards of subsets(claimable(hand), state.rules.minCardsPerMove, state.rules.maxCardsPerMove)) {
     for (const claim of ANIMALS) {
       actions.push({ type: 'play', playerId, claim, cardIds: cards.map((card) => card.id) });
     }
@@ -52,11 +56,29 @@ function addActions(state: GameState, playerId: string, hand: readonly Card[]): 
   if (state.claim === null) {
     return [];
   }
-  return subsets(hand, state.rules.minCardsPerMove, state.rules.maxCardsPerMove).map((cards) => ({
+  return subsets(claimable(hand), state.rules.minCardsPerMove, state.rules.maxCardsPerMove).map((cards) => ({
     type: 'add',
     playerId,
     cardIds: cards.map((card) => card.id),
   }));
+}
+
+function specialPlays(state: GameState, playerId: string, hand: readonly Card[]): GameAction[] {
+  const actions: GameAction[] = [];
+  const dormouse = hand.find((card) => card.kind === 'special' && card.special === 'dormouse');
+  if (dormouse) {
+    actions.push({ type: 'playSpecial', playerId, cardId: dormouse.id });
+  }
+  const raven = hand.find((card) => card.kind === 'special' && card.special === 'raven');
+  if (!raven) {
+    return actions;
+  }
+  const othersHaveCards = state.players.some((player) => player.id !== playerId && player.hand.length > 0);
+  const canFish = state.claim !== null && othersHaveCards;
+  if (canFish || claimable(hand).length === 0) {
+    actions.push({ type: 'playSpecial', playerId, cardId: raven.id });
+  }
+  return actions;
 }
 
 /** Every action the rules accept from this player on this state. */
@@ -64,9 +86,29 @@ export function getLegalActions(state: GameState, playerId: string): GameAction[
   if (state.phase !== 'playing') {
     return [];
   }
-  const playerIndex = state.players.findIndex((player) => player.id === playerId);
-  const player = state.players[playerIndex];
-  if (!player || playerIndex !== state.currentPlayerIndex) {
+  const player = state.players.find((candidate) => candidate.id === playerId);
+  if (!player) {
+    return [];
+  }
+  const pending = state.pendingSpecial;
+  if (pending?.kind === 'slap') {
+    return pending.slapped.includes(playerId) ? [] : [{ type: 'slap', playerId }];
+  }
+  if (pending?.kind === 'fish') {
+    if (pending.waitingFor.includes(playerId)) {
+      return player.hand.map((card) => ({ type: 'fishOffer', playerId, cardId: card.id }));
+    }
+    if (pending.waitingFor.length === 0 && pending.playerId === playerId) {
+      return pending.offers.map((offer) => ({
+        type: 'fishReveal',
+        playerId,
+        targetPlayerId: offer.playerId,
+      }));
+    }
+    return [];
+  }
+  const playerIndex = state.players.findIndex((candidate) => candidate.id === playerId);
+  if (playerIndex !== state.currentPlayerIndex) {
     return [];
   }
   if (state.pendingEmptyPlayerId) {
@@ -77,7 +119,11 @@ export function getLegalActions(state: GameState, playerId: string): GameAction[
     return actions;
   }
   if (state.claim === null) {
-    return playActions(state, playerId, player.hand);
+    return [...playActions(state, playerId, player.hand), ...specialPlays(state, playerId, player.hand)];
   }
-  return [...addActions(state, playerId, player.hand), ...challengeActions(state, playerId)];
+  return [
+    ...addActions(state, playerId, player.hand),
+    ...challengeActions(state, playerId),
+    ...specialPlays(state, playerId, player.hand),
+  ];
 }

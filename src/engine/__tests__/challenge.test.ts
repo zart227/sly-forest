@@ -182,7 +182,7 @@ describe('challenge', () => {
     ).toEqual(['d1', 'f1', 'f2']);
   });
 
-  it('does not treat a special card as the claimed animal', () => {
+  it('treats a chameleon as the claimed animal', () => {
     const state = play(
       makeState(
         {
@@ -196,9 +196,9 @@ describe('challenge', () => {
       ['w1'],
     );
     const resolved = challenge(state, 'p1', ['w1']);
-    expect(resolved.lastChallenge?.matched).toBe(false);
-    expect(handOf(resolved, 'p0').map((card) => card.id)).toEqual(['b1', 'w1']);
-    expect(handOf(resolved, 'p1').map((card) => card.id)).toEqual(['h1']);
+    expect(resolved.lastChallenge?.matched).toBe(true);
+    expect(handOf(resolved, 'p0').map((card) => card.id)).toEqual(['b1']);
+    expect(handOf(resolved, 'p1').map((card) => card.id).sort()).toEqual(['h1', 'w1']);
   });
 
   it('removes an honest pile from the game when the rules say to discard it', () => {

@@ -39,7 +39,7 @@ describe('deal', () => {
     expect(Math.max(...owned) - Math.min(...owned)).toBeLessThanOrEqual(1);
   });
 
-  it('adds the three special cards when they are enabled, without an invented effect', () => {
+  it('adds the three special cards when they are enabled', () => {
     const state = createGame({
       seed: 4,
       rules: { specialCardsEnabled: true },

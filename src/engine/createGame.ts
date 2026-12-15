@@ -44,6 +44,7 @@ export function createGame(input: CreateGameInput): GameState {
     winnerId: null,
     loserId: null,
     pendingEmptyPlayerId: null,
+    pendingSpecial: null,
     lastChallenge: null,
     turnNumber: 1,
     cardsInPlay: deck.length,

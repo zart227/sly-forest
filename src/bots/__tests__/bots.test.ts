@@ -27,6 +27,8 @@ function viewWith(history: readonly HistoryEvent[], lastCardCount: number): BotV
     },
     phase: 'playing',
     mustResolveEmptyHand: false,
+    response: null,
+    fishTargets: [],
     revealOptionIds: ['x1', 'x2'],
     ownCardsInPile: [],
   };

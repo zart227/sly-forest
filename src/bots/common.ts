@@ -14,6 +14,53 @@ export function cardsOfAnimal(hand: readonly Card[], animal: Animal): readonly C
   return hand.filter((card) => card.kind === 'animal' && card.animal === animal);
 }
 
+export function claimableCards(hand: readonly Card[]): readonly Card[] {
+  return hand.filter((card) => card.kind !== 'special' || card.special === 'chameleon');
+}
+
+export function responseAction(view: BotView, rng: Rng): GameAction | null {
+  if (view.response === 'slap') {
+    return { type: 'slap', playerId: view.selfId };
+  }
+  if (view.response === 'fish-offer') {
+    const honest = view.hand.find(
+      (card) =>
+        (card.kind === 'animal' && card.animal === view.claim) ||
+        (card.kind === 'special' && card.special === 'chameleon'),
+    );
+    const card = rng.next() < 0.7 && honest ? honest : view.hand[randomInt(rng, view.hand.length)];
+    if (!card) {
+      throw new Error('Fish offer was asked from an empty hand.');
+    }
+    return { type: 'fishOffer', playerId: view.selfId, cardId: card.id };
+  }
+  if (view.response === 'fish-reveal') {
+    const target = view.fishTargets[randomInt(rng, view.fishTargets.length)];
+    if (!target) {
+      throw new Error('Fish reveal has no opponent card.');
+    }
+    return { type: 'fishReveal', playerId: view.selfId, targetPlayerId: target };
+  }
+  return null;
+}
+
+export function maybePlaySpecial(view: BotView, rng: Rng): GameAction | null {
+  const dormouse = view.hand.find((card) => card.kind === 'special' && card.special === 'dormouse');
+  const raven = view.hand.find((card) => card.kind === 'special' && card.special === 'raven');
+  const pool = claimableCards(view.hand);
+  if (dormouse && (pool.length === 0 || rng.next() < 0.2)) {
+    return { type: 'playSpecial', playerId: view.selfId, cardId: dormouse.id };
+  }
+  const canFish = view.claim !== null && view.players.some((player) => !player.isSelf && player.cardCount > 0);
+  if (raven && canFish && (pool.length === 0 || rng.next() < 0.25)) {
+    return { type: 'playSpecial', playerId: view.selfId, cardId: raven.id };
+  }
+  if (raven && pool.length === 0) {
+    return { type: 'playSpecial', playerId: view.selfId, cardId: raven.id };
+  }
+  return null;
+}
+
 export function pickCards(hand: readonly Card[], count: number, rng: Rng): readonly Card[] {
   const pool = [...hand];
   const chosen: Card[] = [];

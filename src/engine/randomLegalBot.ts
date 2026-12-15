@@ -1,6 +1,10 @@
 import type { Animal, Card, GameAction, GameState, Player } from './types';
 import { randomInt, type Rng } from './rng';
 
+function claimable(hand: readonly Card[]): Card[] {
+  return hand.filter((card) => card.kind !== 'special' || card.special === 'chameleon');
+}
+
 function oneCard(hand: readonly Card[], rng: Rng): Card {
   const card = hand[randomInt(rng, hand.length)];
   if (!card) {
@@ -27,7 +31,15 @@ function challenge(state: GameState, playerId: string, rng: Rng): GameAction {
 }
 
 function playOne(player: Player, rng: Rng): GameAction {
-  const card = oneCard(player.hand, rng);
+  const pool = claimable(player.hand);
+  if (pool.length === 0) {
+    const card = player.hand.find((item) => item.kind === 'special' && item.special !== 'chameleon');
+    if (!card) {
+      throw new Error('Random bot was asked to play from an empty hand.');
+    }
+    return { type: 'playSpecial', playerId: player.id, cardId: card.id };
+  }
+  const card = oneCard(pool, rng);
   return { type: 'play', playerId: player.id, claim: claimFor(card), cardIds: [card.id] };
 }
 
@@ -43,12 +55,19 @@ export function randomLegalAction(state: GameState, rng: Rng): GameAction {
     }
     return challenge(state, player.id, rng);
   }
+  if (state.pendingSpecial) {
+    throw new Error('Random bot was asked to move during a special-card response.');
+  }
   if (state.claim === null) {
     return playOne(player, rng);
   }
-  if (player.hand.length > 0 && rng.next() < 0.7) {
-    const card = oneCard(player.hand, rng);
+  const pool = claimable(player.hand);
+  if (pool.length > 0 && rng.next() < 0.7) {
+    const card = oneCard(pool, rng);
     return { type: 'add', playerId: player.id, cardIds: [card.id] };
+  }
+  if (pool.length === 0 && player.hand.length > 0) {
+    return playOne(player, rng);
   }
   return challenge(state, player.id, rng);
 }

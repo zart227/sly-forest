@@ -47,18 +47,26 @@ export function simulateGame(options: {
     if (steps >= maxSteps) {
       throw new Error(`Game seed ${options.seed} did not finish within ${maxSteps} steps.`);
     }
-    const current = state.players[state.currentPlayerIndex];
-    if (!current) {
+    const pending = state.pendingSpecial;
+    const actorId =
+      pending?.kind === 'slap'
+        ? state.players.find((player) => !pending.slapped.includes(player.id))?.id
+        : pending?.kind === 'fish'
+          ? pending.waitingFor.length > 0
+            ? pending.waitingFor[0]
+            : pending.playerId
+          : state.players[state.currentPlayerIndex]?.id;
+    if (!actorId) {
       throw new Error('Current player is missing.');
     }
-    const bot = bots.get(current.id);
+    const bot = bots.get(actorId);
     if (!bot) {
-      throw new Error(`No bot for ${current.id}.`);
+      throw new Error(`No bot for ${actorId}.`);
     }
-    const action = bot.decide(toBotView(state, current.id));
+    const action = bot.decide(toBotView(state, actorId));
     const result = applyAction(state, action);
     if (!result.ok) {
-      throw new Error(`Bot ${current.id} (${bot.level}) played illegal ${action.type}: ${result.error.code}`);
+      throw new Error(`Bot ${actorId} (${bot.level}) played illegal ${action.type}: ${result.error.code}`);
     }
     state = result.state;
     steps += 1;

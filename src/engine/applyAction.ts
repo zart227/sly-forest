@@ -1,7 +1,14 @@
 import { finishGame, resolveQuartets } from './quartets';
+import {
+  applyFishOffer,
+  applyFishReveal,
+  applyPlaySpecial,
+  applySlap,
+  cardMatches,
+  unclaimedSpecial,
+} from './specials';
 import type {
   AddAction,
-  Animal,
   ApplyResult,
   Card,
   ChallengeAction,
@@ -52,6 +59,10 @@ function takeFromHand(hand: readonly Card[], cardIds: readonly string[], state: 
       return { ok: false, error: 'cardsNotInHand' };
     }
     taken.push(card);
+  }
+  const blocked = unclaimedSpecial(taken);
+  if (blocked) {
+    return { ok: false, error: blocked };
   }
   return { ok: true, taken, rest: hand.filter((card) => !unique.has(card.id)) };
 }
@@ -166,10 +177,6 @@ function revealPool(state: GameState): readonly OwnedCard[] {
     return [];
   }
   return last.cards.map((card) => ({ card, ownerId: last.playerId }));
-}
-
-function cardMatches(card: Card, claim: Animal): boolean {
-  return card.kind === 'animal' && card.animal === claim;
 }
 
 function toRevealed(item: OwnedCard): RevealedCard {
@@ -346,6 +353,18 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
   if (playerIndex < 0) {
     return fail('unknownPlayer');
   }
+  if (state.pendingSpecial) {
+    switch (action.type) {
+      case 'slap':
+        return applySlap(state, action);
+      case 'fishOffer':
+        return applyFishOffer(state, action);
+      case 'fishReveal':
+        return applyFishReveal(state, action);
+      default:
+        return fail('mustResolveSpecial');
+    }
+  }
   if (playerIndex !== state.currentPlayerIndex) {
     return fail('outOfTurn');
   }
@@ -359,6 +378,14 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
       return applyChallenge(state, action);
     case 'accept':
       return applyAccept(state, action.playerId);
+    case 'playSpecial':
+      return applyPlaySpecial(state, action);
+    case 'slap':
+      return applySlap(state, action);
+    case 'fishOffer':
+      return applyFishOffer(state, action);
+    case 'fishReveal':
+      return applyFishReveal(state, action);
     default: {
       const unreachable: never = action;
       return unreachable;

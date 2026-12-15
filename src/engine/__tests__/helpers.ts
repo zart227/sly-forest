@@ -44,6 +44,7 @@ export function makeState(hands: Record<string, readonly Card[]>, patch: StatePa
     winnerId: null,
     loserId: null,
     pendingEmptyPlayerId: null,
+    pendingSpecial: null,
     lastChallenge: null,
     turnNumber: 1,
     cardsInPlay,

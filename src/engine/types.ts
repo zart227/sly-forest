@@ -69,7 +69,37 @@ export type HistoryEvent =
       readonly revealed: readonly RevealedCard[];
     }
   | { readonly type: 'quartet'; readonly playerId: string; readonly animal: Animal }
-  | { readonly type: 'accept'; readonly playerId: string; readonly winnerId: string };
+  | { readonly type: 'accept'; readonly playerId: string; readonly winnerId: string }
+  | { readonly type: 'special'; readonly playerId: string; readonly special: 'dormouse' | 'raven' }
+  | { readonly type: 'slap'; readonly playerId: string; readonly takerId: string | null; readonly count: number }
+  | {
+      readonly type: 'fish';
+      readonly playerId: string;
+      readonly ownerId: string;
+      readonly matched: boolean;
+      readonly pileTakerId: string;
+    };
+
+export type SlapPending = {
+  readonly kind: 'slap';
+  readonly playerId: string;
+  readonly slapped: readonly string[];
+};
+
+export type FishOffer = {
+  readonly playerId: string;
+  readonly card: Card;
+};
+
+export type FishPending = {
+  readonly kind: 'fish';
+  readonly playerId: string;
+  readonly claim: Animal;
+  readonly waitingFor: readonly string[];
+  readonly offers: readonly FishOffer[];
+};
+
+export type SpecialPending = SlapPending | FishPending;
 
 export type RulesConfig = {
   readonly minPlayers: number;
@@ -108,6 +138,8 @@ export type GameState = {
    * The next player must challenge that play or accept the win.
    */
   readonly pendingEmptyPlayerId: string | null;
+  /** Slap race or fishing check. Ordinary turns wait until it resolves. */
+  readonly pendingSpecial: SpecialPending | null;
   readonly lastChallenge: ChallengeRecord | null;
   readonly turnNumber: number;
   readonly cardsInPlay: number;
@@ -138,7 +170,38 @@ export type AcceptAction = {
   readonly playerId: string;
 };
 
-export type GameAction = PlayAction | AddAction | ChallengeAction | AcceptAction;
+export type PlaySpecialAction = {
+  readonly type: 'playSpecial';
+  readonly playerId: string;
+  readonly cardId: string;
+};
+
+export type SlapAction = {
+  readonly type: 'slap';
+  readonly playerId: string;
+};
+
+export type FishOfferAction = {
+  readonly type: 'fishOffer';
+  readonly playerId: string;
+  readonly cardId: string;
+};
+
+export type FishRevealAction = {
+  readonly type: 'fishReveal';
+  readonly playerId: string;
+  readonly targetPlayerId: string;
+};
+
+export type GameAction =
+  | PlayAction
+  | AddAction
+  | ChallengeAction
+  | AcceptAction
+  | PlaySpecialAction
+  | SlapAction
+  | FishOfferAction
+  | FishRevealAction;
 
 /** Names from the stage-2 checklist. The action tag stays play, add, challenge, or accept. */
 export type PlayCardsAction = PlayAction;
@@ -159,7 +222,13 @@ export type GameEvent =
   | { readonly type: 'PileTaken'; readonly playerId: string; readonly count: number; readonly burned: boolean }
   | { readonly type: 'QuadDiscarded'; readonly playerId: string; readonly animal: Animal }
   | { readonly type: 'PlayerFinished'; readonly playerId: string }
-  | { readonly type: 'GameEnded'; readonly winnerId: string; readonly loserId: string };
+  | { readonly type: 'GameEnded'; readonly winnerId: string; readonly loserId: string }
+  | {
+      readonly type: 'SpecialPlayed';
+      readonly playerId: string;
+      readonly special: 'dormouse' | 'raven';
+      readonly cardId: string;
+    };
 
 export type RuleErrorCode =
   | 'gameOver'
@@ -176,7 +245,12 @@ export type RuleErrorCode =
   | 'nothingToAccept'
   | 'emptyPile'
   | 'invalidReveal'
-  | 'revealCountMismatch';
+  | 'revealCountMismatch'
+  | 'specialNotInClaim'
+  | 'mustResolveSpecial'
+  | 'alreadySlapped'
+  | 'specialWrongCard'
+  | 'noFishTarget';
 
 export type RuleError = {
   readonly code: RuleErrorCode;
