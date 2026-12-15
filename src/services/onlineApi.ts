@@ -15,7 +15,18 @@ import { readSecure, removeSecure, writeSecure } from '@/services/secureStorage'
 import { readValue, removeValue, storageKeys, writeValue } from '@/services/storage';
 
 export type RoomOp =
-  'create' | 'join' | 'kick' | 'addBot' | 'removeBot' | 'start' | 'heartbeat' | 'leave' | 'action' | 'view';
+  | 'create'
+  | 'join'
+  | 'kick'
+  | 'addBot'
+  | 'removeBot'
+  | 'setBotLevel'
+  | 'setSpecials'
+  | 'start'
+  | 'heartbeat'
+  | 'leave'
+  | 'action'
+  | 'view';
 
 export type RoomCallResult =
   | { readonly ok: true; readonly view: PrivateView; readonly botPending: boolean; readonly key?: string }
@@ -58,6 +69,14 @@ function isPrivateView(value: unknown): value is PrivateView {
   );
 }
 
+function completeView(view: PrivateView): PrivateView {
+  return {
+    ...view,
+    specialCards: view.specialCards === true,
+    seats: view.seats.map((seat) => ({ ...seat, botLevel: seat.botLevel ?? null })),
+  };
+}
+
 function parseBody(value: unknown): RoomCallResult | null {
   if (!isRecord(value) || typeof value.ok !== 'boolean') {
     return null;
@@ -69,7 +88,7 @@ function parseBody(value: unknown): RoomCallResult | null {
     const key = typeof value.key === 'string' ? value.key : undefined;
     return {
       ok: true,
-      view: value.view,
+      view: completeView(value.view),
       botPending: value.botPending === true,
       ...(key ? { key } : {}),
     };
@@ -78,7 +97,7 @@ function parseBody(value: unknown): RoomCallResult | null {
     return { ok: false, error: 'room.badRequest' };
   }
   return isPrivateView(value.view)
-    ? { ok: false, error: value.error, view: value.view }
+    ? { ok: false, error: value.error, view: completeView(value.view) }
     : { ok: false, error: value.error };
 }
 

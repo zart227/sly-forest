@@ -332,6 +332,22 @@ export async function joinRoom(room: RoomRecord, input: JoinInput): Promise<Room
   return success(bumpLobby(room, working), key, input.actorUserId, null);
 }
 
+export async function setSpecialCards(
+  room: RoomRecord,
+  input: { readonly actorUserId: string; readonly specialCards: boolean },
+): Promise<RoomOutcome> {
+  const hostErr = hostOnly(room, input.actorUserId);
+  if (hostErr) {
+    return hostErr;
+  }
+  const lobbyErr = lobbyOnly(room);
+  if (lobbyErr) {
+    return lobbyErr;
+  }
+  const next = bumpLobby(room, { ...room, specialCards: input.specialCards });
+  return success(next, null, input.actorUserId, null);
+}
+
 export async function addBot(room: RoomRecord, input: AddBotInput): Promise<RoomOutcome> {
   const hostErr = hostOnly(room, input.actorUserId);
   if (hostErr) {
@@ -381,6 +397,27 @@ export async function kickSeat(room: RoomRecord, input: KickSeatInput): Promise<
   const seats = room.seats.filter((seat) => seat.slot !== input.slot);
   const next = bumpLobby(room, { ...room, seats });
   return success(next, null, input.actorUserId, null, { kickedUserId });
+}
+
+export async function setBotLevel(
+  room: RoomRecord,
+  input: { readonly actorUserId: string; readonly slot: number; readonly level: BotLevel },
+): Promise<RoomOutcome> {
+  const hostErr = hostOnly(room, input.actorUserId);
+  if (hostErr) {
+    return hostErr;
+  }
+  const lobbyErr = lobbyOnly(room);
+  if (lobbyErr) {
+    return lobbyErr;
+  }
+  const target = room.seats.find((seat) => seat.slot === input.slot);
+  if (!target || !target.isBot || target.replaced) {
+    return fail('room.seatGone');
+  }
+  const seats = room.seats.map((seat) => (seat.slot === input.slot ? { ...seat, botLevel: input.level } : seat));
+  const next = bumpLobby(room, { ...room, seats });
+  return success(next, null, input.actorUserId, null);
 }
 
 export async function removeBot(room: RoomRecord, input: RemoveBotInput): Promise<RoomOutcome> {
@@ -454,7 +491,47 @@ function humansRemain(seats: readonly Seat[]): boolean {
 }
 
 function currentIsBot(state: GameState): boolean {
-  return state.phase === 'playing' && state.players[state.currentPlayerIndex]?.isBot === true;
+  if (state.phase !== 'playing') {
+    return false;
+  }
+  const pending = state.pendingSpecial;
+  if (pending?.kind === 'slap') {
+    return state.players.some((player) => player.isBot && !pending.slapped.includes(player.id));
+  }
+  if (pending?.kind === 'fish') {
+    if (pending.waitingFor.some((id) => state.players.find((player) => player.id === id)?.isBot)) {
+      return true;
+    }
+    return (
+      pending.waitingFor.length === 0 &&
+      state.players.find((player) => player.id === pending.playerId)?.isBot === true
+    );
+  }
+  return state.players[state.currentPlayerIndex]?.isBot === true;
+}
+
+function pendingBotAction(state: GameState, rng: Rng, decideFn: DecideFn): GameAction | null {
+  const pending = state.pendingSpecial;
+  if (!pending) {
+    return null;
+  }
+  if (pending.kind === 'slap') {
+    const bot = state.players.find((player) => player.isBot && player.botLevel && !pending.slapped.includes(player.id));
+    return bot?.botLevel ? decideFn(bot.botLevel, toBotView(state, bot.id), rng) : null;
+  }
+  const waiter = pending.waitingFor
+    .map((id) => state.players.find((player) => player.id === id))
+    .find((player) => player?.isBot && player.botLevel);
+  if (waiter?.botLevel) {
+    return decideFn(waiter.botLevel, toBotView(state, waiter.id), rng);
+  }
+  if (pending.waitingFor.length === 0) {
+    const actor = state.players.find((player) => player.id === pending.playerId);
+    if (actor?.isBot && actor.botLevel) {
+      return decideFn(actor.botLevel, toBotView(state, actor.id), rng);
+    }
+  }
+  return null;
 }
 
 function markReconnecting(seat: Seat, at: number): Seat {
@@ -675,13 +752,20 @@ export async function runBotStep(
     return fail('room.badKey', room);
   }
 
-  const current = state.players[state.currentPlayerIndex];
-  if (room.status !== 'playing' || state.phase !== 'playing' || !current?.isBot) {
+  if (room.status !== 'playing' || !currentIsBot(state)) {
     return success(room, null, viewActor(room), state, { botPending: false });
   }
 
   const rng = createRng((state.seed + state.turnNumber * 997) >>> 0);
-  const action = decideFn(current.botLevel ?? 'medium', toBotView(state, current.id), rng);
+  const current = state.players[state.currentPlayerIndex];
+  const action =
+    pendingBotAction(state, rng, decideFn) ??
+    (current?.isBot
+      ? decideFn(current.botLevel ?? 'medium', toBotView(state, current.id), rng)
+      : null);
+  if (!action) {
+    return success(room, null, viewActor(room), state, { botPending: false });
+  }
   const applied = applyAction(state, action);
   if (!applied.ok) {
     return fail(applied.error.code, room);
@@ -728,6 +812,14 @@ function toGameAction(playerId: string, action: ClientAction): GameAction {
         : { type: 'challenge', playerId, revealCardIds: action.revealCardIds };
     case 'accept':
       return { type: 'accept', playerId };
+    case 'playSpecial':
+      return { type: 'playSpecial', playerId, cardId: action.cardId };
+    case 'slap':
+      return { type: 'slap', playerId };
+    case 'fishOffer':
+      return { type: 'fishOffer', playerId, cardId: action.cardId };
+    case 'fishReveal':
+      return { type: 'fishReveal', playerId, targetPlayerId: seatPlayerId(action.targetSlot) };
     default: {
       const unreachable: never = action;
       return unreachable;

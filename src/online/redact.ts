@@ -29,6 +29,7 @@ export function toPrivateView(room: RoomRecord, state: GameState | null, actorUs
       slot: seat.slot,
       name: seat.name,
       isBot: seat.isBot,
+      botLevel: seat.botLevel,
       presence: seat.presence,
       replaced: seat.replaced,
       cardCount: state?.players.find((player) => player.id === seatPlayerId(seat.slot))?.hand.length ?? 0,
@@ -49,5 +50,31 @@ export function toPrivateView(room: RoomRecord, state: GameState | null, actorUs
         special: card.special,
       })) ?? [],
     discards: state?.discards.map((entry) => ({ playerId: entry.playerId, animal: entry.animal })) ?? [],
+    specialCards: room.specialCards,
+    pending: publicPending(state, slotOf),
+  };
+}
+
+function publicPending(
+  state: GameState | null,
+  slotOf: (playerId: string | null) => number | null,
+): PrivateView['pending'] {
+  const pending = state?.pendingSpecial;
+  if (!pending) {
+    return null;
+  }
+  const slots = (ids: readonly string[]): number[] =>
+    ids.flatMap((id) => {
+      const slot = slotOf(id);
+      return slot === null ? [] : [slot];
+    });
+  if (pending.kind === 'slap') {
+    return { kind: 'slap', actorSlot: slotOf(pending.playerId) ?? -1, slappedSlots: slots(pending.slapped) };
+  }
+  return {
+    kind: 'fish',
+    actorSlot: slotOf(pending.playerId) ?? -1,
+    waitingSlots: slots(pending.waitingFor),
+    offerSlots: slots(pending.offers.map((offer) => offer.playerId)),
   };
 }

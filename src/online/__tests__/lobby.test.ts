@@ -8,6 +8,8 @@ import {
   kickSeat,
   leaveRoom,
   removeBot,
+  setBotLevel,
+  setSpecialCards,
   startMatch,
   takeCode,
   validRoomCode,
@@ -399,6 +401,72 @@ describe('lobby version', () => {
     expect(again.ok).toBe(true);
     if (again.ok) {
       expect(again.room.version).toBe(joined.room.version);
+    }
+  });
+
+  it('lets the host turn special cards on in the lobby and rejects everyone else', async () => {
+    const room = await hostRoom();
+    const guest = await setSpecialCards(room, { actorUserId: 'guest', specialCards: true });
+    expect(guest.ok).toBe(false);
+    const changed = await setSpecialCards(room, { actorUserId: 'host', specialCards: true });
+    expect(changed.ok).toBe(true);
+    if (!changed.ok) {
+      return;
+    }
+    expect(changed.room.specialCards).toBe(true);
+    expect(changed.view.specialCards).toBe(true);
+    expect(changed.room.version).toBe(room.version + 1);
+    const same = await setSpecialCards(changed.room, { actorUserId: 'host', specialCards: true });
+    expect(same.ok).toBe(true);
+    if (same.ok) {
+      expect(same.room.version).toBe(changed.room.version);
+    }
+    const withBot = await addBot(changed.room, { actorUserId: 'host', level: 'easy', now });
+    if (!withBot.ok) {
+      throw new Error('bot');
+    }
+    const created = await createRoom({
+      id: 'room-key',
+      code: '000333',
+      actorUserId: 'host',
+      name: 'Ann',
+      password: '123456',
+      specialCards: false,
+      now,
+      ...fast,
+    });
+    if (!created.ok || !created.key) {
+      throw new Error('key');
+    }
+    const started = await startMatch(withBot.room, { actorUserId: 'host', key: created.key, seed: 1, now });
+    if (!started.ok) {
+      throw new Error('start');
+    }
+    const late = await setSpecialCards(started.room, { actorUserId: 'host', specialCards: false });
+    expect(late.ok).toBe(false);
+    if (!late.ok) {
+      expect(late.error).toBe('room.notLobby');
+    }
+  });
+
+  it('lets the host change a lobby bot from easy to hard', async () => {
+    const room = await hostRoom();
+    const added = await addBot(room, { actorUserId: 'host', level: 'easy', now });
+    if (!added.ok) {
+      throw new Error('bot');
+    }
+    const guest = await setBotLevel(added.room, { actorUserId: 'guest', slot: 1, level: 'hard' });
+    expect(guest.ok).toBe(false);
+    const changed = await setBotLevel(added.room, { actorUserId: 'host', slot: 1, level: 'hard' });
+    expect(changed.ok).toBe(true);
+    if (changed.ok) {
+      expect(changed.room.seats.find((seat) => seat.slot === 1)?.botLevel).toBe('hard');
+      expect(changed.view.seats.find((seat) => seat.slot === 1)?.botLevel).toBe('hard');
+    }
+    const missing = await setBotLevel(added.room, { actorUserId: 'host', slot: 4, level: 'medium' });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) {
+      expect(missing.error).toBe('room.seatGone');
     }
   });
 });

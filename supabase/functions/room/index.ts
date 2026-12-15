@@ -17,6 +17,8 @@ import {
   openState,
   removeBot,
   runBotStep,
+  setBotLevel,
+  setSpecialCards,
   settleRoom,
   startMatch,
   takeCode,
@@ -44,6 +46,8 @@ type Operation =
   | { readonly op: 'kick'; readonly roomId: string; readonly slot: number }
   | { readonly op: 'addBot'; readonly roomId: string; readonly level: BotLevelName }
   | { readonly op: 'removeBot'; readonly roomId: string; readonly slot: number }
+  | { readonly op: 'setBotLevel'; readonly roomId: string; readonly slot: number; readonly level: BotLevelName }
+  | { readonly op: 'setSpecials'; readonly roomId: string; readonly specialCards: boolean }
   | { readonly op: 'start'; readonly roomId: string; readonly key: string }
   | { readonly op: 'heartbeat'; readonly roomId: string; readonly key: string }
   | { readonly op: 'leave'; readonly roomId: string; readonly key: string }
@@ -98,10 +102,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const CORS_HEADERS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'authorization, x-client-info, apikey, content-type',
+  'access-control-allow-methods': 'POST, OPTIONS',
+};
+
 function json(body: OkBody | ErrBody, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8' },
+    headers: { 'content-type': 'application/json; charset=utf-8', ...CORS_HEADERS },
   });
 }
 
@@ -214,6 +224,18 @@ function readAction(value: unknown): ClientAction | null {
   if (value.type === 'accept') {
     return { type: 'accept' };
   }
+  if (value.type === 'playSpecial' && typeof value.cardId === 'string') {
+    return { type: 'playSpecial', cardId: value.cardId };
+  }
+  if (value.type === 'slap') {
+    return { type: 'slap' };
+  }
+  if (value.type === 'fishOffer' && typeof value.cardId === 'string') {
+    return { type: 'fishOffer', cardId: value.cardId };
+  }
+  if (value.type === 'fishReveal' && typeof value.targetSlot === 'number' && Number.isInteger(value.targetSlot)) {
+    return { type: 'fishReveal', targetSlot: value.targetSlot };
+  }
   if (value.type === 'challenge') {
     const revealIndex =
       typeof value.revealIndex === 'number' && Number.isInteger(value.revealIndex)
@@ -282,6 +304,16 @@ function readOperation(value: unknown): Operation | null {
         return null;
       }
       return { op: 'removeBot', roomId, slot };
+    case 'setBotLevel':
+      if (!roomId || slot === null || (value.level !== 'easy' && value.level !== 'medium' && value.level !== 'hard')) {
+        return null;
+      }
+      return { op: 'setBotLevel', roomId, slot, level: value.level };
+    case 'setSpecials':
+      if (!roomId || typeof value.specialCards !== 'boolean') {
+        return null;
+      }
+      return { op: 'setSpecials', roomId, specialCards: value.specialCards };
     case 'start':
       if (!roomId || !key) {
         return null;
@@ -389,6 +421,7 @@ function visibleStamp(room: RoomRecord): string {
   return JSON.stringify({
     status: room.status,
     version: room.version,
+    specialCards: room.specialCards,
     seats: room.seats.map((seat) => ({
       slot: seat.slot,
       userId: seat.userId,
@@ -898,6 +931,8 @@ async function dispatch(actorUserId: string, operation: Operation, now: number):
     case 'kick':
     case 'addBot':
     case 'removeBot':
+    case 'setBotLevel':
+    case 'setSpecials':
     case 'start':
     case 'heartbeat':
     case 'leave': {
@@ -948,6 +983,10 @@ function callRoom(
       return addBot(room, { actorUserId, now, level: operation.level });
     case 'removeBot':
       return removeBot(room, { actorUserId, now, slot: operation.slot });
+    case 'setBotLevel':
+      return setBotLevel(room, { actorUserId, slot: operation.slot, level: operation.level });
+    case 'setSpecials':
+      return setSpecialCards(room, { actorUserId, specialCards: operation.specialCards });
     case 'start':
       return startMatch(room, { actorUserId, now, key: operation.key, seed: randomSeed() });
     case 'heartbeat':
@@ -964,7 +1003,7 @@ function callRoom(
 async function handleRequest(request: Request): Promise<Response> {
   try {
     if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204 });
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
     if (request.method !== 'POST') {
       return failure('room.badRequest');

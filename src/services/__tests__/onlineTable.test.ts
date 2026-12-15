@@ -24,6 +24,7 @@ function seat(
     presence: 'online',
     cardCount: 3,
     reconnectUntil: null,
+    botLevel: null,
     ...patch,
   };
 }

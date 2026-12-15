@@ -55,6 +55,7 @@ export type PublicSeat = {
   readonly slot: number;
   readonly name: string;
   readonly isBot: boolean;
+  readonly botLevel: BotLevel | null;
   readonly presence: Presence;
   readonly replaced: boolean;
   readonly cardCount: number;
@@ -84,7 +85,18 @@ export type PrivateView = {
     readonly special: SpecialKind | null;
   }[];
   readonly discards: readonly { readonly playerId: string; readonly animal: Animal }[];
+  readonly specialCards: boolean;
+  readonly pending: PublicPending | null;
 };
+
+export type PublicPending =
+  | { readonly kind: 'slap'; readonly actorSlot: number; readonly slappedSlots: readonly number[] }
+  | {
+      readonly kind: 'fish';
+      readonly actorSlot: number;
+      readonly waitingSlots: readonly number[];
+      readonly offerSlots: readonly number[];
+    };
 
 export type ClientAction =
   | { readonly type: 'play'; readonly cardIds: readonly string[]; readonly claim: Animal }
@@ -94,7 +106,11 @@ export type ClientAction =
       readonly revealCardIds?: readonly string[];
       readonly revealIndex?: number;
     }
-  | { readonly type: 'accept' };
+  | { readonly type: 'accept' }
+  | { readonly type: 'playSpecial'; readonly cardId: string }
+  | { readonly type: 'slap' }
+  | { readonly type: 'fishOffer'; readonly cardId: string }
+  | { readonly type: 'fishReveal'; readonly targetSlot: number };
 
 export type RoomFailure = {
   readonly ok: false;
