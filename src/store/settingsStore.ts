@@ -35,6 +35,7 @@ export const useSettings = create<SettingsStore>((set, get) => ({
       haptics: next.haptics,
       language: next.language,
       reduceMotion: next.reduceMotion,
+      name: typeof next.name === 'string' ? next.name : '',
     };
     writeValue(storageKeys.settings, JSON.stringify(stored));
     applyLanguage(stored.language);

@@ -12,7 +12,13 @@ export const colors = {
 
 export const hitSize = 48;
 
+const minCardWidth = 54;
+/** Past a large phone the hand stops growing, so a wide window does not inflate every card. */
+const maxCardWidth = 84;
+const cardWidthRatio = 0.16;
+
 export function cardSize(screenWidth: number): { width: number; height: number } {
-  const width = Math.max(54, Math.round(screenWidth * 0.16));
+  const grown = Math.round(screenWidth * cardWidthRatio);
+  const width = Math.min(maxCardWidth, Math.max(minCardWidth, grown));
   return { width, height: Math.round((width * 3) / 2) };
 }

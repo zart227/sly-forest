@@ -68,7 +68,17 @@ describe('hand layout', () => {
     expect(layout.scroll).toBe(false);
     expect(layout.contentWidth).toBeLessThanOrEqual(200);
     expect(layout.step).toBeGreaterThan(0);
-    expect(layout.step).toBeLessThan(Math.min(60 * 0.55, 36));
+    expect(layout.step).toBeLessThan(60 * 0.55);
+  });
+
+  it('keeps the same visible fraction when the cards are wider', () => {
+    const fan = { fanStepDeg: 5, maxFanDeg: 20 } as const;
+    const phone = layoutHand({ cardCount: 8, cardWidth: 62, availableWidth: 1200, ...fan });
+    const wide = layoutHand({ cardCount: 8, cardWidth: 84, availableWidth: 1200, ...fan });
+
+    expect(phone.step / 62).toBeCloseTo(0.55, 2);
+    expect(wide.step / 84).toBeCloseTo(phone.step / 62, 2);
+    expect(wide.step).toBeGreaterThan(phone.step);
   });
 
   it('lays out one card without a fan and keeps a screen gutter', () => {

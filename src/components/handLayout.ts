@@ -18,7 +18,6 @@ type Input = {
   readonly maxFanDeg: number;
 };
 
-const maxStepPx = 36;
 const stepWidthRatio = 0.55;
 const edgeGutter = 8;
 const rotationSlop = 4;
@@ -53,6 +52,7 @@ function emptyLayout(angles: readonly number[]): HandLayout {
 /**
  * Fits the whole hand on screen. A large hand overlaps more instead of scrolling,
  * and the side inset keeps rotated cards off the screen edge.
+ * The step stays a fraction of the card, so a wider card does not cover the one behind it.
  */
 export function layoutHand(input: Input): HandLayout {
   const angles = fanAngles(input.cardCount, input.fanStepDeg, input.maxFanDeg);
@@ -82,7 +82,7 @@ export function layoutHand(input: Input): HandLayout {
   }
 
   const usable = Math.max(input.cardWidth, input.availableWidth - inset * 2);
-  const maxStep = Math.min(input.cardWidth * stepWidthRatio, maxStepPx);
+  const maxStep = input.cardWidth * stepWidthRatio;
   const naturalWidth = (input.cardCount - 1) * maxStep + input.cardWidth;
   const step =
     naturalWidth <= usable ? maxStep : Math.max(0, (usable - input.cardWidth) / (input.cardCount - 1));

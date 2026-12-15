@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Card } from '@/components/Card';
+import { ConfirmDialog } from '@/components/menu/ConfirmDialog';
 import { QuartetShow } from '@/components/animations/QuadLayer';
 import { ClaimBubble } from '@/components/ClaimBubble';
 import { ClaimPicker } from '@/components/ClaimPicker';
@@ -88,6 +89,8 @@ export default function OnlineTableScreen() {
   const [youReplaced, setYouReplaced] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [quartetSeen, setQuartetSeen] = useState(0);
   const [discardBaseline, setDiscardBaseline] = useState(0);
   const busyRef = useRef(false);
@@ -234,24 +237,26 @@ export default function OnlineTableScreen() {
       router.replace('/mode');
       return;
     }
-    Alert.alert(t('online.leave'), t('online.leaveBot'), [
-      { text: t('common.back'), style: 'cancel' },
-      {
-        text: t('online.leave'),
-        style: 'destructive',
-        onPress: () => {
-          void (async () => {
-            const result = await callRoom('leave', { roomId: view.roomId });
-            if (result.ok || isFatalRoomError(result.error)) {
-              clearRoomSession();
-              router.replace('/mode');
-              return;
-            }
-            setError(result.error);
-          })();
-        },
-      },
-    ]);
+    setConfirmLeave(true);
+  }
+
+  async function confirmLeaveRoom(): Promise<void> {
+    if (!view || leaving) {
+      return;
+    }
+    setLeaving(true);
+    try {
+      const result = await callRoom('leave', { roomId: view.roomId });
+      if (result.ok || isFatalRoomError(result.error)) {
+        clearRoomSession();
+        router.replace('/mode');
+        return;
+      }
+      setError(result.error);
+      setConfirmLeave(false);
+    } finally {
+      setLeaving(false);
+    }
   }
 
   function goMode(): void {
@@ -370,12 +375,29 @@ export default function OnlineTableScreen() {
   const current = view.seats.find((seat) => seat.slot === view.currentSlot);
   const handIds = new Set(view.yourHand.map((card) => card.id));
   const chosen = selected.filter((id) => handIds.has(id)).slice(0, DEFAULT_RULES.maxCardsPerMove);
+  const pending = view.pending;
+  const youSlap =
+    pending?.kind === 'slap' && view.yourSlot !== null && !pending.slappedSlots.includes(view.yourSlot);
+  const youOffer =
+    pending?.kind === 'fish' && view.yourSlot !== null && pending.waitingSlots.includes(view.yourSlot);
+  const youReveal =
+    pending?.kind === 'fish' &&
+    view.yourSlot !== null &&
+    pending.waitingSlots.length === 0 &&
+    pending.actorSlot === view.yourSlot;
   const yourTurn =
-    view.status === 'playing' && view.currentSlot !== null && view.currentSlot === view.yourSlot;
+    view.status === 'playing' &&
+    (youSlap ||
+      youOffer ||
+      youReveal ||
+      (!pending && view.currentSlot !== null && view.currentSlot === view.yourSlot));
   const canAct = yourTurn && !busy;
   const countOk =
     chosen.length >= DEFAULT_RULES.minCardsPerMove && chosen.length <= DEFAULT_RULES.maxCardsPerMove;
-  const mustResolve = view.claim !== null && view.seats.some((seat) => seat.cardCount === 0);
+  const mustResolve = !pending && view.claim !== null && view.seats.some((seat) => seat.cardCount === 0);
+  const chosenCards = view.yourHand.filter((card) => chosen.includes(card.id));
+  const lone = chosenCards.length === 1 ? chosenCards[0] : undefined;
+  const loneSpecial = lone?.kind === 'special' && lone.special !== 'chameleon' ? lone : null;
   const revealIndex =
     revealPick && revealPick.version === view.version && revealPick.index < view.lastPlayCount
       ? revealPick.index
@@ -386,7 +408,7 @@ export default function OnlineTableScreen() {
   const pileWidth = Math.round(size.width * 0.72);
   const pileHeight = Math.round((pileWidth * 3) / 2);
   const lastIds = Array.from({ length: view.lastPlayCount }, (_, index) => `${view.version}-${index}`);
-  const choosingReveal = canAct && view.claim !== null && view.lastPlayCount > 0;
+  const choosingReveal = canAct && !pending && view.claim !== null && view.lastPlayCount > 0;
   const quartetIndex = nextQuartetIndex(quartetSeen, view.discards.length);
   const quartetNow = quartetIndex === null ? undefined : view.discards[quartetIndex];
   const quartetNotes = view.discards.map((entry, index) => ({
@@ -460,7 +482,13 @@ export default function OnlineTableScreen() {
             )}
           </View>
           <Text style={styles.hint}>
-            {yourTurn ? t('table.yourTurn') : t('online.waiting', { name: waitingName })}
+            {pending?.kind === 'slap'
+              ? t('table.slapHint')
+              : pending?.kind === 'fish'
+                ? t('table.fishHint', { animal: t(`animals.${view.claim ?? 'bear'}`) })
+                : yourTurn
+                  ? t('table.yourTurn')
+                  : t('online.waiting', { name: waitingName })}
             {error && !offline ? ` · ${errorText(error, t)}` : ''}
           </Text>
           {choosingReveal ? <Text style={styles.hint}>{t('table.pickReveal')}</Text> : null}
@@ -482,20 +510,56 @@ export default function OnlineTableScreen() {
                   toggleCardSelection(
                     currentIds.filter((item) => view.yourHand.some((card) => card.id === item)),
                     id,
-                    DEFAULT_RULES.maxCardsPerMove,
+                    youOffer ? 1 : DEFAULT_RULES.maxCardsPerMove,
                   ),
                 )
               }
             />
           </View>
-          {showAnimalPicker(view.claim === null, chosen.length) ? (
+          {showAnimalPicker(view.claim === null && !pending && !loneSpecial, chosen.length) ? (
             <ClaimPicker selected={claim} disabled={!canAct} onSelect={setClaim} />
           ) : null}
           <Text style={styles.count}>
             {t('table.count', { min: DEFAULT_RULES.minCardsPerMove, max: DEFAULT_RULES.maxCardsPerMove })}
           </Text>
           <View style={styles.actions}>
-            {mustResolve ? (
+            {youSlap ? (
+              <PrimaryButton
+                label={t('table.slap', {
+                  name: view.seats.find((seat) => seat.slot === view.yourSlot)?.name ?? '',
+                })}
+                disabled={!canAct}
+                onPress={() => void send({ type: 'slap' })}
+              />
+            ) : youOffer ? (
+              <PrimaryButton
+                label={t('table.fishOffer')}
+                disabled={!canAct || chosen.length !== 1}
+                onPress={() => {
+                  const cardId = chosen[0];
+                  if (cardId) {
+                    void send({ type: 'fishOffer', cardId });
+                  }
+                }}
+              />
+            ) : youReveal && pending?.kind === 'fish' ? (
+              pending.offerSlots.map((slot) => (
+                <PrimaryButton
+                  key={slot}
+                  label={t('table.fishReveal', {
+                    name: view.seats.find((seat) => seat.slot === slot)?.name ?? '',
+                  })}
+                  disabled={!canAct}
+                  onPress={() => void send({ type: 'fishReveal', targetSlot: slot })}
+                />
+              ))
+            ) : loneSpecial ? (
+              <PrimaryButton
+                label={t(loneSpecial.special === 'dormouse' ? 'table.playDormouse' : 'table.playRaven')}
+                disabled={!canAct}
+                onPress={() => void send({ type: 'playSpecial', cardId: loneSpecial.id })}
+              />
+            ) : mustResolve ? (
               <>
                 <PrimaryButton
                   label={t('table.accept')}
@@ -564,6 +628,17 @@ export default function OnlineTableScreen() {
           cardWidth={Math.round(size.width * 0.9)}
           cardHeight={Math.round(size.height * 0.9)}
           onDone={() => setQuartetSeen(quartetSeen + 1)}
+        />
+      ) : null}
+      {confirmLeave ? (
+        <ConfirmDialog
+          title={t('online.leave')}
+          message={t('online.leaveBot')}
+          cancelLabel={t('common.back')}
+          confirmLabel={leaving ? t('online.leaving') : t('online.leave')}
+          busy={leaving}
+          onCancel={() => setConfirmLeave(false)}
+          onConfirm={() => void confirmLeaveRoom()}
         />
       ) : null}
     </TableFrame>

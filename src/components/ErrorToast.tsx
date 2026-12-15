@@ -16,8 +16,8 @@ export function ErrorToast({ message, onDismiss }: Props) {
   const y = useSharedValue(0);
 
   useEffect(() => {
-    const timer = setTimeout(onDismiss, ERROR_TOAST_MS);
-    return () => clearTimeout(timer);
+    const hide = setTimeout(onDismiss, ERROR_TOAST_MS);
+    return () => clearTimeout(hide);
   }, [onDismiss]);
 
   const pan = Gesture.Pan()

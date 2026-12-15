@@ -2,52 +2,88 @@ import { Image } from 'expo-image';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { cardImages } from '@/assets';
-import { PrimaryButton } from '@/components/PrimaryButton';
+import { cardImages, specialImages } from '@/assets';
+import { ScreenHeader } from '@/components/menu/ScreenHeader';
 import { goBack } from '@/navigation/goBack';
 import { colors } from '@/theme';
 
 export default function RulesScreen() {
   const { t } = useTranslation();
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
-      <Text style={styles.title}>{t('rules.title')}</Text>
-      <Text style={styles.body}>{t('rules.body')}</Text>
-      <View style={styles.row}>
-        {Object.entries(cardImages).map(([name, source]) => (
-          <Image key={name} source={source} style={styles.card} contentFit="cover" />
-        ))}
-      </View>
-      <PrimaryButton label={t('common.back')} onPress={() => goBack('/')} />
-    </ScrollView>
+    <View style={styles.screen}>
+      <ScreenHeader title={t('rules.title')} backLabel={t('common.back')} onBack={() => goBack('/')} />
+      <ScrollView contentContainerStyle={styles.body}>
+        <View style={styles.card}>
+          <Text style={styles.copy}>{t('rules.body')}</Text>
+        </View>
+        <View style={styles.grid}>
+          {Object.entries(cardImages).map(([name, source]) => (
+            <View key={name} style={styles.tile}>
+              <Image
+                source={source}
+                style={styles.cardImage}
+                contentFit="contain"
+                accessibilityLabel={t(`animals.${name}`)}
+              />
+              <Text style={styles.caption}>{t(`animals.${name}`)}</Text>
+            </View>
+          ))}
+          {Object.entries(specialImages).map(([name, source]) => (
+            <View key={name} style={styles.tile}>
+              <Image
+                source={source}
+                style={styles.cardImage}
+                contentFit="contain"
+                accessibilityLabel={t(`specials.${name}`)}
+              />
+              <Text style={styles.caption}>{t(`specials.${name}`)}</Text>
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: {
-    flexGrow: 1,
+    flex: 1,
     backgroundColor: colors.feltDeep,
-    padding: 24,
-    gap: 16,
-  },
-  title: {
-    color: colors.cream,
-    fontSize: 28,
-    fontWeight: '700',
   },
   body: {
-    color: colors.moss,
+    padding: 16,
+    gap: 14,
+  },
+  card: {
+    borderRadius: 22,
+    backgroundColor: colors.cream,
+    padding: 16,
+  },
+  copy: {
+    color: colors.ink,
     fontSize: 16,
     lineHeight: 24,
   },
-  row: {
+  grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 12,
   },
-  card: {
-    width: 54,
-    height: 81,
-    borderRadius: 8,
+  tile: {
+    width: '30%',
+    borderRadius: 18,
+    backgroundColor: colors.cream,
+    alignItems: 'center',
+    gap: 6,
+    padding: 8,
+  },
+  cardImage: {
+    width: '100%',
+    aspectRatio: 2 / 3,
+  },
+  caption: {
+    color: colors.ink,
+    fontWeight: '800',
+    textAlign: 'center',
   },
 });

@@ -16,6 +16,7 @@ import { playSound } from '@/services/feedback';
 import { readValue, removeValue, storageKeys, writeValue } from '@/services/storage';
 import { useSettings } from '@/store/settingsStore';
 import { useStats } from '@/store/statsStore';
+import { playersFromSetup } from '@/store/playersFromSetup';
 import type { MatchMode, Setup } from '@/store/types';
 
 type GameStore = {
@@ -38,6 +39,7 @@ type GameStore = {
 };
 
 let timer: ReturnType<typeof setTimeout> | null = null;
+let extraTimers: ReturnType<typeof setTimeout>[] = [];
 let recorded = false;
 
 function clearTimer(): void {
@@ -45,6 +47,10 @@ function clearTimer(): void {
     clearTimeout(timer);
     timer = null;
   }
+  for (const extra of extraTimers) {
+    clearTimeout(extra);
+  }
+  extraTimers = [];
 }
 
 function persist(match: SavedMatch | null): void {
@@ -74,6 +80,42 @@ function playEvents(events: readonly GameEvent[], mode: MatchMode): void {
   }
 }
 
+function scheduleResponses(state: GameState): void {
+  const pending = state.pendingSpecial;
+  if (!pending) {
+    return;
+  }
+  const actors =
+    pending.kind === 'slap'
+      ? state.players.filter((player) => player.isBot && player.botLevel && !pending.slapped.includes(player.id))
+      : pending.waitingFor.length > 0
+        ? pending.waitingFor.flatMap((id) => {
+            const player = state.players.find((candidate) => candidate.id === id);
+            return player?.isBot && player.botLevel ? [player] : [];
+          })
+        : state.players.filter((player) => player.id === pending.playerId && player.isBot && player.botLevel);
+  actors.forEach((actor, index) => {
+    if (!actor.botLevel) {
+      return;
+    }
+    const delay = animationConfig.bot.minDelayMs + index * 180;
+    extraTimers.push(
+      setTimeout(() => {
+        const latest = useGame.getState().state;
+        if (!latest || latest.phase !== 'playing' || !latest.pendingSpecial) {
+          return;
+        }
+        const action = decide(
+          actor.botLevel ?? 'medium',
+          toBotView(latest, actor.id),
+          createRng((latest.seed + latest.turnNumber * 997 + index) >>> 0),
+        );
+        commit(action, true);
+      }, delay),
+    );
+  });
+}
+
 function queueOpponent(): void {
   clearTimer();
   const { state, setup, revealPending, covered } = useGame.getState();
@@ -81,6 +123,11 @@ function queueOpponent(): void {
     if (state && state.phase === 'playing' && !revealPending && !covered) {
       useGame.setState({ inputLocked: false });
     }
+    return;
+  }
+  if (state.pendingSpecial) {
+    useGame.setState({ inputLocked: false });
+    scheduleResponses(state);
     return;
   }
   const player = state.players[state.currentPlayerIndex];
@@ -119,9 +166,10 @@ function commit(action: GameAction, fromBot: boolean): void {
     useGame.setState({ errorCode: result.error.code });
     return;
   }
-  const challenged = result.events.some((event) => event.type === 'BluffCalled');
+  const challenged = result.events.some((event) => event.type === 'BluffCalled' || event.type === 'CardRevealed');
   const played = result.events.some((event) => event.type === 'CardsPlayed');
   const finished = result.state.phase === 'finished';
+  const openSlap = result.state.pendingSpecial?.kind === 'slap';
   if (finished && !recorded) {
     recorded = true;
     useStats.getState().record(result.state);
@@ -135,8 +183,8 @@ function commit(action: GameAction, fromBot: boolean): void {
     revealPending: challenged,
     dealPending: false,
     playSeq: useGame.getState().playSeq + (played ? 1 : 0),
-    covered: setup.mode === 'pass' && !finished && !challenged,
-    inputLocked: fromBot || challenged || finished || setup.mode === 'pass',
+    covered: setup.mode === 'pass' && !finished && !challenged && !openSlap,
+    inputLocked: fromBot || challenged || finished || (setup.mode === 'pass' && !openSlap),
   });
   if (!challenged && !finished && setup.mode === 'bots') {
     queueOpponent();
@@ -156,15 +204,7 @@ export const useGame = create<GameStore>((set, get) => ({
   startGame: (setup) => {
     clearTimer();
     recorded = false;
-    const players = Array.from({ length: setup.playerCount }, (_, index) => {
-      const isBot = setup.mode === 'bots' && index > 0;
-      return {
-        id: `p${index}`,
-        name: setup.names[index]?.trim() || `P${index + 1}`,
-        isBot,
-        ...(isBot ? { botLevel: setup.botLevel } : {}),
-      };
-    });
+    const players = playersFromSetup(setup);
     const state = createGame({
       seed: Date.now() >>> 0,
       players,
@@ -223,8 +263,8 @@ export const useGame = create<GameStore>((set, get) => ({
       errorCode: null,
       revealPending: false,
       dealPending: false,
-      covered: match.setup.mode === 'pass',
-      inputLocked: match.setup.mode === 'pass',
+      covered: match.setup.mode === 'pass' && match.state.pendingSpecial?.kind !== 'slap',
+      inputLocked: match.setup.mode === 'pass' && match.state.pendingSpecial?.kind !== 'slap',
     });
     if (match.setup.mode === 'bots') {
       queueOpponent();

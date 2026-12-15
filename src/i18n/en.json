@@ -11,7 +11,11 @@
   "mode": {
     "title": "Mode",
     "bots": "Versus bots",
+    "botsHint": "A match against the animals on this phone",
     "pass": "Pass the phone",
+    "passHint": "One screen, turns in order",
+    "friends": "With friends",
+    "friendsHint": "A room by code, wherever you are",
     "online": "Online",
     "soon": "soon"
   },
@@ -22,7 +26,9 @@
     "specials": "Special cards",
     "start": "Start",
     "you": "You",
-    "name": "Name {{index}}"
+    "name": "Name {{index}}",
+    "addPlayer": "Add a player",
+    "removePlayer": "Remove player"
   },
   "levels": {
     "easy": "Easy",
@@ -55,6 +61,13 @@
     "botTurn": "Opponent's turn",
     "count": "Pick {{min}} to {{max}} cards",
     "pickReveal": "Tap a face-down card from the last play, then confirm",
+    "playDormouse": "Dormouse",
+    "playRaven": "Raven",
+    "slap": "Slap: {{name}}",
+    "slapHint": "The last slap takes the pile",
+    "fishOffer": "Lay a card",
+    "fishReveal": "Open: {{name}}",
+    "fishHint": "Lay one card as a {{animal}}",
     "cards": "{{count}}",
     "quartet": "{{name}} discards four {{animal}}",
     "quartets": "Discarded"
@@ -87,12 +100,15 @@
       "Play 1 to 5 cards face down and name one animal.",
       "The next player adds cards of that animal or says they do not believe you.",
       "If the opened card does not match, the liar takes the pile. If it matches, the doubter takes it.",
-      "Four of a kind are discarded at once. The first player with an empty hand, after the claim is accepted or proven, wins."
+      "Four of a kind are discarded at once. The first player with an empty hand, after the claim is accepted or proven, wins.",
+      "A chameleon is played face down with a claim and counts as the named animal.",
+      "Dormouse: everyone slaps the pile. The last slap takes it. The dormouse itself is discarded.",
+      "Raven: each opponent lays one card of the named animal. You open one. A match gives you the pile; a lie gives it to the liar. The raven is discarded."
     ]
   },
   "rules": {
     "title": "Rules",
-    "body": "36 cards: 9 animals, 4 copies each. A turn is 1 to 5 cards and one animal name. A challenge opens one card from the latest play. Four of a kind leave the table immediately. Special cards are off in this version and have no effect."
+    "body": "36 cards: 9 animals, 4 copies each. A turn is 1 to 5 cards and one animal name. A challenge opens one card from the latest play. Four of a kind leave the table immediately. A chameleon counts as the named animal. Dormouse: everyone slaps the pile, the last slap takes it, and the dormouse is discarded. Raven: each opponent lays one card of the named animal and you open one. A match gives you the pile; a lie gives it to the liar. The raven is discarded too."
   },
   "settings": {
     "title": "Settings",
@@ -103,7 +119,9 @@
     "system": "System",
     "russian": "Русский",
     "english": "English",
-    "motion": "Reduce motion"
+    "motion": "Reduce motion",
+    "name": "Name",
+    "nameHint": "This is how you appear at the table and in a room"
   },
   "demo": {
     "title": "Animation demo",
@@ -148,8 +166,19 @@
     "off": "off"
   },
   "online": {
-    "create": "Create a room",
-    "join": "Join",
+    "create": "Create a game",
+    "createHint": "A 6-digit password appears in the lobby",
+    "join": "Join a game",
+    "joinHint": "The code and password from the host",
+    "askName": "What is your name?",
+    "askNameHint": "The name is saved in settings",
+    "connecting": "Connecting…",
+    "stepCreate": "Create",
+    "stepLobby": "Lobby",
+    "stepTable": "Table",
+    "roomCode": "Room code",
+    "ready": "Ready",
+    "waitingSeat": "Waiting…",
     "code": "Code",
     "password": "Password",
     "passwordHint": "6 digits",
@@ -157,10 +186,15 @@
     "name": "Name",
     "lobby": "Lobby",
     "addBot": "Add a bot",
+    "addingBot": "Adding a bot…",
+    "updatingSpecials": "Updating special cards…",
+    "easier": "Easier",
+    "harder": "Harder",
     "removeBot": "Remove bot",
     "kick": "Kick",
     "start": "Start",
     "leave": "Leave",
+    "leaving": "Leaving…",
     "leaveConfirm": "Leave this room?",
     "leaveBot": "If you leave, a bot will take your seat",
     "botName": "Bot {{n}}",
@@ -207,6 +241,11 @@
     "nothingToAccept": "There is nothing to accept",
     "emptyPile": "The pile is empty",
     "invalidReveal": "That card cannot be opened",
-    "revealCountMismatch": "Open a different number of cards"
+    "revealCountMismatch": "Open a different number of cards",
+    "specialNotInClaim": "Play the dormouse and the raven as their own move",
+    "mustResolveSpecial": "Finish the special card first",
+    "alreadySlapped": "You already slapped",
+    "specialWrongCard": "That card is not played this way",
+    "noFishTarget": "The raven has nobody to check"
   }
 }

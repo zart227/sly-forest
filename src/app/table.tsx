@@ -113,7 +113,11 @@ export default function TableScreen() {
   }, []);
 
   const current = state?.players[state.currentPlayerIndex];
-  const selfId = setup?.mode === 'pass' ? current?.id : 'p0';
+  const fishWaiterId =
+    state?.pendingSpecial?.kind === 'fish' && state.pendingSpecial.waitingFor.length > 0
+      ? state.pendingSpecial.waitingFor[0]
+      : undefined;
+  const selfId = setup?.mode === 'pass' ? (fishWaiterId ?? current?.id) : 'p0';
   const self = state?.players.find((player) => player.id === selfId);
   const opponents = useMemo(
     () => state?.players.filter((player) => player.id !== selfId) ?? [],
@@ -211,10 +215,21 @@ export default function TableScreen() {
     });
   }, []);
 
-  const canAct = Boolean(state && self && current?.id === self.id && !inputLocked && !covered);
+  const pending = state?.pendingSpecial ?? null;
+  const offering = Boolean(pending?.kind === 'fish' && self && pending.waitingFor.includes(self.id));
+  const revealing = Boolean(
+    pending?.kind === 'fish' && self && pending.waitingFor.length === 0 && pending.playerId === self.id,
+  );
+  const canAct = Boolean(
+    state && self && !inputLocked && !covered && (offering || revealing || (!pending && current?.id === self.id)),
+  );
   const min = state?.rules.minCardsPerMove ?? 1;
   const max = state?.rules.maxCardsPerMove ?? 5;
-  const chosen = selected.filter((id) => self?.hand.some((card) => card.id === id) ?? false).slice(0, max);
+  const chosen = selected
+    .filter((id) => self?.hand.some((card) => card.id === id) ?? false)
+    .slice(0, offering ? 1 : max);
+  const lone = chosen.length === 1 ? self?.hand.find((card) => card.id === chosen[0]) : undefined;
+  const loneSpecial = lone?.kind === 'special' && lone.special !== 'chameleon' ? lone : null;
   const countOk = chosen.length >= min && chosen.length <= max;
 
   useEffect(() => {
@@ -231,7 +246,7 @@ export default function TableScreen() {
         })
       : null;
   const choosingReveal = Boolean(
-    canAct && state?.rules.revealMode === 'one' && state.claim !== null && lastPlayCards.length > 0,
+    canAct && !pending && state?.rules.revealMode === 'one' && state.claim !== null && lastPlayCards.length > 0,
   );
   if (
     state &&
@@ -251,8 +266,8 @@ export default function TableScreen() {
   if (covered) {
     return (
       <View style={styles.cover}>
-        <Text style={styles.coverText}>{t('cover.pass', { name: current.name })}</Text>
-        <PrimaryButton label={t('cover.ready', { name: current.name })} onPress={uncover} />
+        <Text style={styles.coverText}>{t('cover.pass', { name: self.name })}</Text>
+        <PrimaryButton label={t('cover.ready', { name: self.name })} onPress={uncover} />
       </View>
     );
   }
@@ -348,7 +363,13 @@ export default function TableScreen() {
               </Animated.View>
             </View>
             <Text style={styles.hint} accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.8}>
-              {canAct ? t('table.yourTurn') : t('table.botTurn')}
+              {pending?.kind === 'slap'
+                ? t('table.slapHint')
+                : pending?.kind === 'fish'
+                  ? t('table.fishHint', { animal: t(`animals.${pending.claim}`) })
+                  : canAct
+                    ? t('table.yourTurn')
+                    : t('table.botTurn')}
               {errorCode ? ` · ${t(`errors.${errorCode}`)}` : ''}
             </Text>
             {choosingReveal ? (
@@ -374,20 +395,68 @@ export default function TableScreen() {
                     toggleCardSelection(
                       currentIds.filter((item) => self.hand.some((card) => card.id === item)),
                       id,
-                      max,
+                      offering ? 1 : max,
                     ),
                   )
                 }
               />
             </View>
-            {showAnimalPicker(state.claim === null, chosen.length) ? (
+            {showAnimalPicker(state.claim === null && !pending && !loneSpecial, chosen.length) ? (
               <ClaimPicker selected={claim} disabled={!canAct} onSelect={setClaim} />
             ) : null}
             <Text style={styles.count} maxFontSizeMultiplier={1.8}>
               {t('table.count', { min, max })}
             </Text>
             <View style={styles.actions}>
-              {state.pendingEmptyPlayerId ? (
+              {pending?.kind === 'slap' ? (
+                state.players
+                  .filter((player) => !pending.slapped.includes(player.id))
+                  .filter((player) => setup.mode === 'pass' || player.id === self.id)
+                  .map((player) => (
+                    <PrimaryButton
+                      key={player.id}
+                      label={t('table.slap', { name: player.name })}
+                      disabled={inputLocked || covered}
+                      onPress={() => dispatch({ type: 'slap', playerId: player.id })}
+                    />
+                  ))
+              ) : pending?.kind === 'fish' && offering ? (
+                <PrimaryButton
+                  label={t('table.fishOffer')}
+                  disabled={!canAct || chosen.length !== 1}
+                  onPress={() => {
+                    const cardId = chosen[0];
+                    if (!cardId) {
+                      return;
+                    }
+                    dispatch({ type: 'fishOffer', playerId: self.id, cardId });
+                    setSelected([]);
+                  }}
+                />
+              ) : pending?.kind === 'fish' && revealing ? (
+                pending.offers.map((offer) => (
+                  <PrimaryButton
+                    key={offer.playerId}
+                    label={t('table.fishReveal', {
+                      name: state.players.find((player) => player.id === offer.playerId)?.name ?? '',
+                    })}
+                    disabled={!canAct}
+                    onPress={() =>
+                      dispatch({ type: 'fishReveal', playerId: self.id, targetPlayerId: offer.playerId })
+                    }
+                  />
+                ))
+              ) : loneSpecial ? (
+                <PrimaryButton
+                  label={t(loneSpecial.special === 'dormouse' ? 'table.playDormouse' : 'table.playRaven')}
+                  disabled={!canAct}
+                  onPress={() => {
+                    dispatch({ type: 'playSpecial', playerId: self.id, cardId: loneSpecial.id });
+                    setSelected([]);
+                    setClaim(null);
+                  }}
+                />
+              ) : state.pendingEmptyPlayerId ? (
                 <>
                   <PrimaryButton
                     label={t('table.accept')}
