@@ -1,25 +1,14 @@
-import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { cardBack, cardImages, specialImages } from '@/assets';
+import { TutorialMotion } from '@/components/menu/TutorialMotion';
 import { ScreenHeader } from '@/components/menu/ScreenHeader';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { goBack } from '@/navigation/goBack';
-import { colors } from '@/theme';
-
-const pictures = [
-  cardBack,
-  cardImages.fox,
-  cardImages.owl,
-  cardImages.bear,
-  specialImages.chameleon,
-  specialImages.dormouse,
-  specialImages.raven,
-] as const;
+import { colors, hitSize } from '@/theme';
 
 function readSteps(value: unknown): string[] {
   if (!Array.isArray(value)) {
@@ -35,7 +24,6 @@ export default function TutorialScreen() {
   const [index, setIndex] = useState(0);
   const step = steps[index] ?? '';
   const last = steps.length === 0 || index >= steps.length - 1;
-  const picture = pictures[index] ?? cardBack;
 
   return (
     <View style={styles.screen}>
@@ -47,21 +35,33 @@ export default function TutorialScreen() {
           ))}
         </View>
         <View style={styles.card}>
-          <Image source={picture} style={styles.picture} contentFit="contain" />
+          <TutorialMotion index={index} />
           <Text style={styles.copy}>{step}</Text>
         </View>
       </View>
       <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
-        <PrimaryButton
-          label={last ? t('tutorial.done') : t('tutorial.next')}
-          onPress={() => {
-            if (last) {
-              router.replace('/mode');
-              return;
-            }
-            setIndex((value) => value + 1);
-          }}
-        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+          accessibilityState={{ disabled: index === 0 }}
+          disabled={index === 0}
+          onPress={() => setIndex((value) => Math.max(0, value - 1))}
+          style={[styles.previous, index === 0 && styles.previousOff]}
+        >
+          <Text style={styles.previousText}>{t('common.back')}</Text>
+        </Pressable>
+        <View style={styles.next}>
+          <PrimaryButton
+            label={last ? t('tutorial.done') : t('tutorial.next')}
+            onPress={() => {
+              if (last) {
+                router.replace('/mode');
+                return;
+              }
+              setIndex((value) => value + 1);
+            }}
+          />
+        </View>
       </View>
     </View>
   );
@@ -100,10 +100,6 @@ const styles = StyleSheet.create({
     gap: 16,
     padding: 20,
   },
-  picture: {
-    width: 140,
-    height: 180,
-  },
   copy: {
     color: colors.ink,
     fontSize: 18,
@@ -111,7 +107,28 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     paddingHorizontal: 20,
     paddingTop: 8,
+  },
+  previous: {
+    flex: 1,
+    minHeight: hitSize,
+    borderRadius: 16,
+    backgroundColor: colors.cream,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previousOff: {
+    opacity: 0.4,
+  },
+  previousText: {
+    color: colors.ink,
+    fontWeight: '800',
+  },
+  next: {
+    flex: 1,
   },
 });
