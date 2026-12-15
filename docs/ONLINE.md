@@ -49,12 +49,12 @@ npx supabase secrets set ROOM_DATABASE_URL="postgresql://..."
 Source: `supabase/functions/room/` with `deno.json` import map into `src/online` and `src/engine`.
 
 ```bash
-npx supabase functions deploy room
+node scripts/deploy-room.mjs
 ```
 
-`supabase/config.toml` sets `[functions.room] verify_jwt = true`. The gateway rejects a missing or invalid JWT before the function runs, so those calls do not spend the invocation quota. The function still checks the user with `auth.getUser()` and returns 401 before it touches the database. Do not pass `--no-verify-jwt`.
+The hosted runtime does not resolve the extensionless imports in `src/engine` and `src/bots`, so a plain `functions deploy` boots with `Module not found` and the web client reports no connection. The script bundles the function with esbuild (keeping `@supabase/supabase-js` and `postgres` external) and deploys that single entry as `room`. Re-run it after any change to `supabase/functions/room/*` or the `src/online` / `src/engine` / `src/bots` modules it imports.
 
-If Deno rejects extensionless engine imports on deploy, bundle first with esbuild into a single entry (for example `_bundle.ts` that re-exports `index.ts` after resolving relative imports), then deploy that entry. Re-run deploy after any change to `supabase/functions/room/*` or the `src/online` / `src/engine` modules it imports.
+`supabase/config.toml` sets `[functions.room] verify_jwt = true`. The gateway rejects a missing or invalid JWT before the function runs, so those calls do not spend the invocation quota. The function still checks the user with `auth.getUser()` and returns 401 before it touches the database. Do not pass `--no-verify-jwt`.
 
 ## 6. Realtime
 
